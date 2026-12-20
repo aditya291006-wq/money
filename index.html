@@ -276,7 +276,7 @@ button,input{font:inherit;color:inherit}
     <h2>Sunday reminder</h2>
     <div class="ihint" style="margin:0 0 10px">Every Sunday from 6 PM, a check-in card with the week's totals shows at the top when you open the app. For a phone alert too, add the reminder to your Calendar.</div>
     <div class="bkrow">
-      <a class="pill pri" id="remCal" href="reminder.ics">Add Sunday 8 PM alert to Calendar</a>
+      <a class="pill" id="remCal" href="reminder.ics">Add Sunday 8 PM alert to Calendar</a>
     </div>
     <div class="bkrow" style="margin-top:8px">
       <button class="pill" id="remShow">Show weekly check-in</button>
@@ -359,7 +359,8 @@ input{font-size:16px!important;-webkit-appearance:none;appearance:none;border-ra
 .wkline{display:flex;justify-content:space-between;padding:7px 2px;border-top:1px solid var(--line);font-size:14px}
 .wkline b{font-size:16px}
 .wkbtns{margin-top:12px}
-a.pill{text-decoration:none;color:inherit}a.pill.pri{color:var(--heroink)}
+a.pill{text-decoration:none;color:inherit}
+#remCal{background:var(--ty)!important;color:#141008!important;border:2px solid rgba(0,0,0,.25)!important;-webkit-text-fill-color:#141008}
 .bkrow{display:flex;gap:8px;flex-wrap:wrap}
 .bkrow .pill{display:inline-flex;align-items:center;justify-content:center;flex:1;min-height:46px;font-weight:700;font-size:15px}
 </style>
