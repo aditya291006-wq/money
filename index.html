@@ -94,6 +94,7 @@ button,input{font:inherit;color:inherit}
     <div class="sub" id="balsub">Loading…</div>
   </div>
 
+  <div class="qotd"><span>💡 Money tip of the day</span><p id="qotd"></p></div>
   <div class="card wk" id="wkCard" style="display:none">
     <div class="wkh"><b>🔔 Weekly check-in</b><span id="wkRange"></span></div>
     <p class="wkp">Log any spends you missed, or upload your latest statement.</p>
@@ -440,6 +441,7 @@ a.pill{text-decoration:none;color:inherit}
 [data-palette=gb] .amt{background:#effffa!important;border-color:#5fc4a2!important}
 [data-palette=gb][data-theme=dark] .amt{background:#d6f5ea!important;border-color:#2c8a72!important}
 [data-palette=gb] .wk{border-color:#1fa37a!important}
+.qotd{margin:10px 4px 0;padding:10px 14px;border-left:4px solid var(--hero1);background:var(--card);border-radius:14px}.qotd span{font-size:12px;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:.04em}.qotd p{margin:3px 0 0;font:600 15px/1.35 Georgia,serif}
 .tbtns{display:flex;gap:8px}
 .dback{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .25s;z-index:40}
 .dback.on{opacity:1;pointer-events:auto}
@@ -986,6 +988,9 @@ body.noscroll{overflow:hidden}
     $('catName').value='';$('catAdd').disabled=true;newColor=PRESET[CATS.length%PRESET.length];renderSw();renderCats();render();toast('Added '+n+'. Find it in Add entry')});
   renderSw();renderCats();
 
+  var TIPS=["Pay yourself first: save before you spend.", "Small daily spends add up to big monthly totals.", "A budget is telling your money where to go.", "Wait 24 hours before any unplanned purchase.", "Track every rupee and you'll find extra ones.", "An emergency fund turns a crisis into an inconvenience.", "Spend less than you get. Always.", "Compound interest rewards patience.", "The best time to start investing was yesterday. The next best is today.", "Needs first, wants later.", "Cash you don't see is cash you don't spend.", "Cheap now can be costly later. Buy for value.", "Review your spending every Sunday.", "Every rupee saved is a rupee earned.", "Don't save what is left after spending; spend what is left after saving.", "Avoid debt for things that lose value.", "Cook at home once more this week.", "Cancel the subscription you forgot you had.", "Set a goal and give your savings a name.", "Invest in what you understand.", "Diversify: don't put all your eggs in one basket.", "Time in the market beats timing the market.", "Keep 3 to 6 months of expenses saved for emergencies.", "Your future self will thank you for saving today.", "Price per use matters more than price.", "Make a shopping list and stick to it.", "Little leaks sink big ships. Watch small expenses.", "Wealth is what you don't spend.", "A good habit today is a good balance tomorrow.", "Know your numbers: income, spending, savings.", "Automate your savings so you never forget.", "Don't let lifestyle grow faster than income.", "Free money: never skip an employer match or scholarship.", "Learn one new money idea every week.", "Plan big purchases months ahead.", "If you can't buy it twice, you can't afford it yet.", "Credit cards are tools, not extra money.", "Check your statement for charges you don't recognise.", "Saving ₹100 a day is over ₹36,000 a year.", "Experiences often bring more joy than things.", "Compare prices before you pay.", "Money is a tool for freedom, not a scorecard.", "Write down why you are saving. Read it often.", "A SIP a month keeps the worries away.", "Bargains you don't need are not bargains.", "Make your money work while you sleep.", "Count the hours of work behind every purchase.", "Small steady steps beat big sudden leaps.", "Celebrate savings milestones, cheaply.", "Keep investing simple and low-cost.", "Read the fine print before you sign.", "An unspent rupee carries forward. So does a good habit.", "Avoid impulse buys after 10 PM.", "Borrow only what you can repay comfortably.", "Rich is having enough and wanting less.", "Give every rupee a job.", "Inflation eats idle cash. Let savings grow.", "Don't compare your spending to others' highlights.", "Start small. Start now.", "Discipline today, freedom tomorrow."];
+  function tip(){var d=new Date(),n=Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);$('qotd').textContent=TIPS[n%TIPS.length]}
+  tip();document.addEventListener('visibilitychange',function(){if(!document.hidden)tip()});
   // ---- theme ----
   function paintPal(){var p=document.documentElement.dataset.palette||'classic';[].forEach.call(document.querySelectorAll('#thOpts button'),function(b){b.classList.toggle('on',b.dataset.pal===p)});var m=document.querySelector('meta[name=theme-color]');if(m)m.content=getComputedStyle(document.body).backgroundColor}
   [].forEach.call(document.querySelectorAll('#thOpts button'),function(b){b.addEventListener('click',function(){document.documentElement.dataset.palette=b.dataset.pal;try{localStorage.setItem('mt-palette',b.dataset.pal)}catch(e){}paintPal()})});
