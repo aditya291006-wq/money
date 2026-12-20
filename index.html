@@ -1002,5 +1002,38 @@ body.noscroll{overflow:hidden}
 </script>
 
 
+<div id="login" style="display:none">
+  <div class="lgbox">
+    <img src="icons/icon-192.png" alt="" width="96" height="96">
+    <h1>Money tracker</h1>
+    <p>Sign in to continue</p>
+    <button id="gbtn">Sign in with Google</button>
+    <div id="lgerr"></div>
+  </div>
+</div>
+<style>
+#login{position:fixed;inset:0;z-index:9999;align-items:center;justify-content:center;background:linear-gradient(145deg,#0b3b30,#0a2a44);color:#eafff8;padding:24px}
+#login .lgbox{text-align:center;max-width:320px;width:100%}
+#login img{border-radius:22px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+#login h1{font:700 28px Georgia,serif;margin:18px 0 4px}#login p{margin:0 0 24px;opacity:.8}
+#gbtn{width:100%;min-height:52px;border:0;border-radius:14px;background:#fff;color:#1f1f1f;font-size:17px;font-weight:700;cursor:pointer}
+#lgerr{margin-top:12px;font-size:14px;color:#ffb3a3}
+</style>
+<script type="module">
+if(/\.vercel\.app$/.test(location.hostname)){
+  const box=document.getElementById('login'),err=document.getElementById('lgerr')
+  const show=on=>{box.style.display=on?'flex':'none'}
+  try{
+    const {createClient}=await import('https://esm.sh/@supabase/supabase-js@2')
+    const sb=createClient('https://jccxvetqdjdkjgyqtert.supabase.co','sb_publishable_NRjn5JrB4CPpK29ADnRcFw_B775CF33')
+    const {data:{session}}=await sb.auth.getSession()
+    show(!session)
+    sb.auth.onAuthStateChange((_e,s)=>show(!s))
+    document.getElementById('gbtn').onclick=async()=>{err.textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)err.textContent=error.message}
+    const m=document.getElementById('remShow')
+    if(m){const b=document.createElement('button');b.className='mitem';b.textContent='Sign out';b.onclick=()=>sb.auth.signOut();m.parentNode.appendChild(b)}
+  }catch(e){/* offline: keep the app usable */}
+}
+</script>
 </body>
 </html>
