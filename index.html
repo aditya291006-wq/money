@@ -85,7 +85,8 @@ button,input{font:inherit;color:inherit}
 <div class="wrap">
   <div class="top">
     <h1><small>Pocket ledger</small>Money tracker</h1>
-    <button class="ib th" id="themeBtn" aria-label="Switch day or night theme" title="Day / night"></button>
+    <div class="tbtns"><button class="ib" id="menuBtn" aria-label="Open menu" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button class="ib th" id="themeBtn" aria-label="Switch day or night theme" title="Day / night"></button></div>
   </div>
   <div class="card bal">
     <small>Balance in hand</small>
@@ -257,6 +258,16 @@ button,input{font:inherit;color:inherit}
 .chip.on.s{background:var(--bg);color:var(--mute);border-color:var(--mute)}
 .tag{font-size:11px;color:var(--orange)}
 </style>
+  <div class="warn" id="warn">Cloud saving isn't available here — entries are kept on this device only.</div>
+  <div class="hist">
+    <div class="hh" id="hh">Entries</div>
+    <div id="hist"></div>
+  </div>
+</div>
+<div class="dback" id="dback"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-label="Menu">
+  <div class="dhead"><b>Menu</b><button class="ib" id="menuClose" aria-label="Close menu">✕</button></div>
+  <button class="mitem" id="remShow">🔔 Show weekly check-in</button>
   <div class="card imp">
     <h2>Upload bank statement</h2>
     <div id="impBody"></div>
@@ -278,17 +289,10 @@ button,input{font:inherit;color:inherit}
     <div class="bkrow">
       <a class="pill" id="remCal" href="reminder.ics">Add Sunday 8 PM alert to Calendar</a>
     </div>
-    <div class="bkrow" style="margin-top:8px">
-      <button class="pill" id="remShow">Show weekly check-in</button>
-    </div>
+    <div class="ihint" style="text-align:center"><a id="remHave">I've already added it</a></div>
   </div>
 
-  <div class="warn" id="warn">Cloud saving isn't available here — entries are kept on this device only.</div>
-  <div class="hist">
-    <div class="hh" id="hh">Entries</div>
-    <div id="hist"></div>
-  </div>
-</div>
+</aside>
 <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
 
 <style>
@@ -361,6 +365,16 @@ input{font-size:16px!important;-webkit-appearance:none;appearance:none;border-ra
 .wkbtns{margin-top:12px}
 a.pill{text-decoration:none;color:inherit}
 #remCal{background:var(--ty)!important;color:#141008!important;border:2px solid rgba(0,0,0,.25)!important;-webkit-text-fill-color:#141008}
+.tbtns{display:flex;gap:8px}
+.dback{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .25s;z-index:40}
+.dback.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(92vw,440px);background:var(--bg);z-index:41;overflow-y:auto;-webkit-overflow-scrolling:touch;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 30px);box-shadow:-10px 0 30px rgba(0,0,0,.25);overscroll-behavior:contain}
+.drawer.on{transform:none}
+.dhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.dhead b{font:700 22px Georgia,"Times New Roman",serif}
+.mitem{width:100%;text-align:left;margin-top:10px;padding:14px 16px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:15px;font-weight:700}
+body.noscroll{overflow:hidden}
+#remHave{font-size:13px;text-decoration:underline;cursor:pointer}
 .bkrow{display:flex;gap:8px;flex-wrap:wrap}
 .bkrow .pill{display:inline-flex;align-items:center;justify-content:center;flex:1;min-height:46px;font-weight:700;font-size:15px}
 </style>
@@ -778,7 +792,7 @@ a.pill{text-decoration:none;color:inherit}
     var last=made.map(function(e){return e.date}).sort().pop();
     imp=null;impErr='';
     var d=fromKey(last);calY=d.getFullYear();calM=d.getMonth();calOpen=true;
-    renderImp();render();window.scrollTo(0,0);
+    renderImp();closeMenu();render();window.scrollTo(0,0);
     toast('Imported '+made.length+' entries',null);
     if(store){
       for(var i=0;i<made.length;i+=15){
@@ -860,8 +874,17 @@ a.pill{text-decoration:none;color:inherit}
     $('wkGap').textContent=miss.length?'No entries on '+miss.join(', ')+'. Did you miss anything?':'You logged something every day this week. Nice.';
   }
   $('wkDone').addEventListener('click',function(){try{localStorage.setItem('mt-weekdone',dayKey(wkEnd(new Date())))}catch(e){}wkForce=false;renderWeek();toast('Check-in done. See you next Sunday')});
-  $('wkUp').addEventListener('click',function(){var c=document.querySelector('.card.imp');if(c)c.scrollIntoView({behavior:'smooth',block:'start'})});
-  $('remShow').addEventListener('click',function(){wkForce=true;renderWeek();$('wkCard').scrollIntoView({behavior:'smooth',block:'center'})});
+  function openMenu(){$('drawer').classList.add('on');$('dback').classList.add('on');$('drawer').setAttribute('aria-hidden','false');document.body.classList.add('noscroll')}
+  function closeMenu(){$('drawer').classList.remove('on');$('dback').classList.remove('on');$('drawer').setAttribute('aria-hidden','true');document.body.classList.remove('noscroll')}
+  $('menuBtn').addEventListener('click',openMenu);$('menuClose').addEventListener('click',closeMenu);$('dback').addEventListener('click',closeMenu);
+  $('wkUp').addEventListener('click',function(){openMenu();$('drawer').scrollTop=0});
+  $('remShow').addEventListener('click',function(){closeMenu();wkForce=true;renderWeek();setTimeout(function(){$('wkCard').scrollIntoView({behavior:'smooth',block:'center'})},300)});
+  function calSet(){try{return localStorage.getItem('mt-calset')==='1'}catch(e){return false}}
+  function syncRem(){$('remCard').style.display=calSet()?'none':''}
+  function markCal(){try{localStorage.setItem('mt-calset','1')}catch(e){}setTimeout(syncRem,800)}
+  $('remCal').addEventListener('click',markCal);
+  $('remHave').addEventListener('click',function(){markCal();syncRem();toast('Reminder section hidden')});
+  syncRem();
   document.addEventListener('visibilitychange',function(){if(!document.hidden)renderWeek()});
   var _render=render;render=function(){_render();showLast();renderWeek()};
   // ---- boot ----
