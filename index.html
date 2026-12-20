@@ -475,7 +475,7 @@ body.noscroll{overflow:hidden}
   function okCat(c){return c&&typeof c.id==='string'&&/^c[a-z0-9]{1,20}$/.test(c.id)&&typeof c.name==='string'&&c.name.trim()&&/^#[0-9a-f]{6}$/i.test(c.color)&&(c.parent==='personal'||c.parent==='household')}
   function catOf(e){if(!e.cat)return null;for(var i=0;i<CATS.length;i++)if(CATS[i].id===e.cat)return CATS[i];return null}
   function inkFor(hex){var r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);return (0.299*r+0.587*g+0.114*b)>150?'#141008':'#ffffff'}
-  function saveCats(){try{localStorage.setItem('mt-cats',JSON.stringify(CATS))}catch(e){}}
+  function saveCats(quiet){try{localStorage.setItem('mt-cats',JSON.stringify(CATS))}catch(e){}if(!quiet&&window.MT&&MT.onCats)MT.onCats(CATS)}
   function catSums(arr){var m={};arr.forEach(function(e){if(e.cat)m[e.cat]=(m[e.cat]||0)+e.amount});return m}
   function fillCatSum(box,arr){box.textContent='';var m=catSums(arr);CATS.forEach(function(c){if(!m[c.id])return;var sp=el('span',null,c.name);sp.style.background=c.color;sp.style.color=inkFor(c.color);sp.appendChild(el('b',null,fmt.format(m[c.id])));box.appendChild(sp)})}
   var pad=function(n){return (n<10?'0':'')+n};
@@ -604,7 +604,13 @@ body.noscroll{overflow:hidden}
   $('mNext').addEventListener('click',function(){calM++;if(calM>11){calM=0;calY++}render()});
 
   // ---- storage: db (per person) with localStorage fallback ----
-  function lsSave(){try{localStorage.setItem(LSKEY,JSON.stringify(list()))}catch(e){}}
+  var _prev={};
+  function snap(){_prev={};Object.keys(entries).forEach(function(k){_prev[k]=JSON.stringify(entries[k])})}
+  function lsWrite(){try{localStorage.setItem(LSKEY,JSON.stringify(list()))}catch(e){}}
+  function lsSave(){lsWrite();var ch=[];
+    Object.keys(entries).forEach(function(k){if(_prev[k]!==JSON.stringify(entries[k]))ch.push(entries[k])});
+    Object.keys(_prev).forEach(function(k){if(!entries[k]){var o=JSON.parse(_prev[k]);o.deleted=true;ch.push(o)}});
+    snap();if(ch.length&&window.MT&&MT.onChange)MT.onChange(ch)}
   function lsLoad(){try{(JSON.parse(localStorage.getItem(LSKEY)||'[]')).forEach(function(e){entries[e.id]=e})}catch(e){}}
   function save(e){
     entries[e.id]=e; render();
@@ -998,7 +1004,12 @@ body.noscroll{overflow:hidden}
 
   var _render=render;render=function(){_render();showLast();renderWeek()};
   // ---- boot ----
-  lsLoad(); render(); renderImp(); showLast();
+  lsLoad(); snap(); render(); renderImp(); showLast();
+  window.MT={list:list,
+    apply:function(rows){rows.forEach(function(r){if(r.deleted)delete entries[r.id];else entries[r.id]=r});lsWrite();snap();render()},
+    cats:function(){return CATS.slice()},
+    setCats:function(a){CATS=a.filter(okCat);saveCats(true);renderCats();render()},
+    wipe:function(){entries={};CATS=[];lsWrite();snap();saveCats(true);renderCats();render()}};
   var settled=false;
   function fallback(){if(settled)return;settled=true;$('warn').style.display='block';render()}
 
@@ -1026,18 +1037,78 @@ body.noscroll{overflow:hidden}
 </style>
 <script type="module">
 if(/\.vercel\.app$/.test(location.hostname)){
-  const box=document.getElementById('login'),err=document.getElementById('lgerr')
+  const $=i=>document.getElementById(i),box=$('login'),err=$('lgerr')
   const show=on=>{box.style.display=on?'flex':'none'}
+  const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}}
+  let sb=null,uid=null,timer=null,busy=false,catsDirty=LS.get('mt-cats-dirty',false),status=null
+  let outbox=LS.get('mt-outbox',{})
+  const setStatus=t=>{if(status)status.textContent=t}
+  const queue=rows=>{rows.forEach(r=>{outbox[r.id]=r});LS.set('mt-outbox',outbox);clearTimeout(timer);timer=setTimeout(flush,1500)}
+  window.MT.onChange=ch=>{if(uid)queue(ch)}
+  window.MT.onCats=()=>{if(!uid)return;catsDirty=true;LS.set('mt-cats-dirty',true);clearTimeout(timer);timer=setTimeout(flush,1500)}
+  const toRow=e=>{const r={user_id:uid,id:e.id,type:e.type,amount:e.amount,date:e.date,ts:e.ts,note:e.note||'',src:e.src||null,cat:e.cat||null,deleted:!!e.deleted,updated_at:new Date().toISOString()};return r}
+  const fromRow=r=>{if(r.deleted)return {id:r.id,deleted:true};const e={id:r.id,type:r.type,amount:Number(r.amount),date:r.date,ts:new Date(r.ts).toISOString(),note:r.note||''};if(r.src)e.src=r.src;if(r.cat)e.cat=r.cat;return e}
+  async function flush(){
+    if(!uid||busy||!navigator.onLine)return;busy=true
+    try{
+      const items=Object.values(outbox)
+      for(let i=0;i<items.length;i+=400){
+        const part=items.slice(i,i+400),{error}=await sb.from('entries').upsert(part.map(toRow),{onConflict:'user_id,id'})
+        if(error)throw error
+        part.forEach(e=>{if(outbox[e.id]===e)delete outbox[e.id]})
+        LS.set('mt-outbox',outbox)
+      }
+      if(catsDirty){const {error}=await sb.from('user_settings').upsert({user_id:uid,categories:window.MT.cats(),updated_at:new Date().toISOString()});if(error)throw error;catsDirty=false;LS.set('mt-cats-dirty',false)}
+      setStatus('☁ Synced '+new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}))
+    }catch(e){setStatus('☁ Sync paused: '+(e.message||'offline')+'. Will retry.')}
+    busy=false
+  }
+  async function pull(){
+    if(!uid||!navigator.onLine)return
+    try{
+      let all=[],from=0
+      for(;;){const {data,error}=await sb.from('entries').select('*').range(from,from+999);if(error)throw error;all=all.concat(data);if(data.length<1000)break;from+=1000}
+      window.MT.apply(all.filter(r=>!outbox[r.id]).map(fromRow))
+      const {data:st,error:e2}=await sb.from('user_settings').select('categories').maybeSingle()
+      if(e2)throw e2
+      if(st&&!catsDirty)window.MT.setCats(st.categories||[])
+      setStatus('☁ Synced '+new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}))
+    }catch(e){setStatus('☁ Sync paused: '+(e.message||'offline')+'. Will retry.')}
+  }
+  async function start(session){
+    if(!session||uid===session.user.id)return
+    uid=session.user.id
+    const owner=LS.get('mt-owner',null)
+    if(owner&&owner!==uid){window.MT.wipe();outbox={};LS.set('mt-outbox',outbox)}
+    if(owner!==uid){
+      // first sign-in on this phone: upload what is already here (same ids, so no duplicates)
+      window.MT.list().forEach(e=>{outbox[e.id]=e});LS.set('mt-outbox',outbox)
+      let st=null;try{const r=await sb.from('user_settings').select('categories').maybeSingle();st=r.data}catch(e){}
+      const remote=(st&&st.categories)||[],local=window.MT.cats(),ids=new Set(local.map(c=>c.id))
+      window.MT.setCats(local.concat(remote.filter(c=>!ids.has(c.id))))
+      catsDirty=true;LS.set('mt-cats-dirty',true)
+      LS.set('mt-owner',uid)
+    }
+    if(status)status.title=session.user.email||''
+    await flush();await pull()
+  }
   try{
     const {createClient}=await import('https://esm.sh/@supabase/supabase-js@2')
-    const sb=createClient('https://jccxvetqdjdkjgyqtert.supabase.co','sb_publishable_NRjn5JrB4CPpK29ADnRcFw_B775CF33')
+    sb=createClient('https://jccxvetqdjdkjgyqtert.supabase.co','sb_publishable_NRjn5JrB4CPpK29ADnRcFw_B775CF33')
+    const m=$('remShow')
+    if(m){
+      status=document.createElement('div');status.className='ihint';status.style.cssText='margin:14px 4px 0'
+      const b=document.createElement('button');b.className='mitem';b.textContent='Sign out'
+      b.onclick=async()=>{await flush();await sb.auth.signOut()}
+      m.parentNode.appendChild(b);m.parentNode.appendChild(status)
+    }
     const {data:{session}}=await sb.auth.getSession()
-    show(!session)
-    sb.auth.onAuthStateChange((_e,s)=>show(!s))
-    document.getElementById('gbtn').onclick=async()=>{err.textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)err.textContent=error.message}
-    const m=document.getElementById('remShow')
-    if(m){const b=document.createElement('button');b.className='mitem';b.textContent='Sign out';b.onclick=()=>sb.auth.signOut();m.parentNode.appendChild(b)}
-  }catch(e){/* offline: keep the app usable */}
+    show(!session);if(session)start(session)
+    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-cats-dirty');catsDirty=false}})
+    $('gbtn').onclick=async()=>{err.textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)err.textContent=error.message}
+    addEventListener('online',()=>{flush().then(pull)})
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid)flush().then(pull)})
+  }catch(e){/* offline: keep the app usable with what is on this phone */}
 }
 </script>
 </body>
