@@ -260,6 +260,14 @@ button,input{font:inherit;color:inherit}
 .chip.on.i{background:var(--yellow-bg);color:var(--yellow);border-color:var(--yellow)}
 .chip.on.s{background:var(--bg);color:var(--mute);border-color:var(--mute)}
 .tag{font-size:11px;color:var(--orange)}
+.pchk{border-radius:12px;padding:10px 12px;margin:10px 0 4px;font-size:13px;line-height:1.4;border:1px solid var(--line)}
+.pchk b{display:block;font-size:14px}
+.pchk.ok{border-color:var(--green)}.pchk.ok b{color:var(--green)}
+.pchk.warn{border-color:var(--orange)}.pchk.warn b{color:var(--orange)}
+.irow.bad{background:rgba(230,120,30,.12);border-radius:10px;padding:10px 8px}
+.flip{border:1px solid var(--line);background:transparent;border-radius:999px;font-size:12px;padding:2px 9px;margin-left:6px;cursor:pointer;color:inherit;min-height:28px}
+.pw{display:flex;gap:6px;margin-top:10px}.pw input{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 12px}
+.psub{font-size:12px;color:var(--mute);margin:-4px 0 8px}
 </style>
   <div class="warn" id="warn">Cloud saving isn't available here — entries are kept on this device only.</div>
   <div class="hist">
@@ -293,7 +301,8 @@ button,input{font:inherit;color:inherit}
     <div class="ihint">The day/night button at the top still switches between bright and dark.</div>
   </div>
   <div class="card imp">
-    <h2>Upload bank statement</h2>
+    <h2>Padaku · bank statement reader</h2>
+    <div class="psub">Reads PDF statements from most Indian banks, plus CSV and Excel.</div>
     <div id="impBody"></div>
   </div>
 
@@ -675,7 +684,7 @@ body.noscroll{overflow:hidden}
       if(!M)continue;
       var dk=parseDate(r[M.date]);
       if(!dk){
-        if(c.some(function(x){return /opening balance/.test(x)})){for(var z=r.length-1;z>=0;z--){var ob=parseNum(r[z]);if(ob){prevBal=ob.n;break}}}
+        if(c.some(function(x){return /opening balance/.test(x)})){for(var z=r.length-1;z>=0;z--){var ob=parseNum(r[z]);if(ob){prevBal=ob.n;if(out.opening==null&&!out.length)out.opening=ob.n;break}}}
         continue;
       }
       var start=Math.min.apply(null,[M.deb,M.cre,M.amt].filter(function(x){return x>=0}));
@@ -704,71 +713,19 @@ body.noscroll{overflow:hidden}
       if(M.desc>=0){for(var p=M.desc;p<=last;p++){if(r[p]!=null&&String(r[p]).trim())parts.push(String(r[p]))}}
       var desc=parts.join(' ');
       if(!desc){for(var u=0;u<r.length;u++){if(typeof r[u]==='string'&&r[u].length>desc.length&&!parseDate(r[u])&&!parseNum(r[u]))desc=r[u]}}
-      out.push({date:dk,desc:desc.replace(/\s+/g,' ').trim(),amt:Math.round(pick.n*100)/100,dir:dir});
+      out.push({date:dk,desc:desc.replace(/\s+/g,' ').trim(),amt:Math.round(pick.n*100)/100,dir:dir,bal:bal});
     }
     return out;
   }
   // ---- PDF statements ----
   function loadScript(src){return new Promise(function(res,rej){var sc=document.createElement('script');sc.src=src;sc.onload=function(){res()};sc.onerror=function(){rej(new Error('lib'))};document.head.appendChild(sc)})}
   async function loadPDFJS(){
+    if(!window.Padaku)await loadScript('lib/padaku.js');
     if(window.pdfjsLib&&window.pdfjsWorker)return;
     var base='lib/';
     await loadScript(base+'pdf.min.js');
     await loadScript(base+'pdf.worker.min.js');
     window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';
-  }
-  var DATE_RE=/^(?:\d{1,4}\s+)?(\d{1,2}[\s\/.-][A-Za-z]{3,9}[\s\/.-]\d{2,4}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}|\d{4}-\d{2}-\d{2})(?![\d\/])/;
-  function groupLines(items){
-    var its=items.filter(function(t){return t.s&&t.s.trim()}).sort(function(a,b){return b.y-a.y||a.x-b.x}),lines=[];
-    its.forEach(function(t){var ln=lines.length?lines[lines.length-1]:null;if(ln&&Math.abs(ln.y-t.y)<=2.5)ln.it.push(t);else lines.push({y:t.y,it:[t]})});
-    lines.forEach(function(l){l.it.sort(function(a,b){return a.x-b.x})});
-    return lines;
-  }
-  function trailNums(its){
-    var nn=[];
-    for(var i=its.length-1;i>=0;i--){
-      var s=its[i].s.trim();
-      if(/^(cr|dr)\.?$/i.test(s)&&nn.length&&!nn[0].side){nn[0].side=/^dr/i.test(s)?'out':'in';continue}
-      var pv=parseNum(s);
-      if(!pv||s.replace(/\D/g,'').length>9)break;
-      nn.unshift({n:pv.n,neg:pv.neg,side:pv.side,c:its[i].x+its[i].w/2,idx:i});
-    }
-    return nn;
-  }
-  function pdfLine(L,st,out){
-    var its=L.it,text=its.map(function(t){return t.s.trim()}).join(' ').replace(/\s+/g,' ');
-    if(/withdraw|debit/i.test(text)&&/deposit|credit/i.test(text)&&/balance/i.test(text)){
-      var hx={};its.forEach(function(t){var q=t.s.toLowerCase(),c=t.x+t.w/2;if(hx.deb==null&&/withdraw|debit/.test(q))hx.deb=c;else if(hx.cre==null&&/deposit|credit/.test(q))hx.cre=c});
-      st.hx=(hx.deb!=null&&hx.cre!=null)?hx:null;return;
-    }
-    if(/opening balance/i.test(text)){var ob=trailNums(its);if(ob.length)st.prev=ob[ob.length-1].n;return}
-    var m=text.match(DATE_RE);if(!m)return;
-    var dk=parseDate(m[1].replace(/\s+/g,' '));if(!dk)return;
-    var nn=trailNums(its);if(!nn.length)return;
-    var cand=nn,bal=null,pick=null,dir=null;
-    if(nn.length>=2){bal=nn[nn.length-1].n;cand=nn.slice(0,-1)}
-    if(bal!=null&&st.prev!=null){
-      var dl=bal-st.prev;
-      for(var q=0;q<cand.length;q++){if(cand[q].n>0&&Math.abs(Math.abs(dl)-cand[q].n)<0.015){pick=cand[q];dir=dl>0?'in':'out';break}}
-    }
-    if(bal!=null)st.prev=bal;
-    if(!pick){
-      for(var q2=0;q2<cand.length;q2++){if(cand[q2].n>0){pick=cand[q2];break}}
-      if(!pick)return;
-      if(pick.side)dir=pick.side;
-      else if(st.hx)dir=Math.abs(pick.c-st.hx.deb)<=Math.abs(pick.c-st.hx.cre)?'out':'in';
-      else dir=pick.neg?'out':'out';
-    }
-    var desc=its.slice(0,nn[0].idx).map(function(t){return t.s.trim()}).join(' ').replace(/\s+/g,' ');
-    desc=desc.replace(DATE_RE,'').trim();
-    var tk=desc.split(' ');
-    if(tk.length>1&&/^[A-Za-z]*[-]?\d{9,}$/.test(tk[tk.length-1]))tk.pop();
-    out.push({date:dk,desc:tk.join(' ').trim(),amt:Math.round(pick.n*100)/100,dir:dir});
-  }
-  function pdfParse(pages){
-    var out=[],st={prev:null,hx:null};
-    pages.forEach(function(items){groupLines(items).forEach(function(L){pdfLine(L,st,out)})});
-    return out;
   }
   function h32(s){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)}
   function prepRows(raw){
@@ -783,23 +740,28 @@ body.noscroll{overflow:hidden}
       return r;
     });
   }
-  async function onFile(f){
-    impErr='';impMsg='Reading '+f.name+'…';renderImp();
+  var impPw=null; // {file, wrong} while a locked PDF waits for its password
+  function runCheck(){if(imp)imp.chk=(imp.rows.some(function(r){return r.bal!=null})||imp.closing!=null)?Padaku.check(imp.rows,imp.opening,imp.closing):null}
+  async function onFile(f,pw){
+    impErr='';impMsg='Padaku is reading '+f.name+'…';impPw=null;renderImp();
     try{
-      var parsed=null;
+      var parsed=null,info={};
       if(/\.pdf$/i.test(f.name)){
         await loadPDFJS();
         var doc;
-        try{doc=await window.pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise}
-        catch(pe){if(pe&&pe.name==='PasswordException')throw new Error('This PDF is password-protected. Download the unlocked version, or remove the password first, then upload it again.');throw pe}
+        try{doc=await window.pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer()),password:pw||undefined}).promise}
+        catch(pe){if(pe&&pe.name==='PasswordException'){imp=null;impMsg='';impPw={file:f,wrong:pe.code===2};renderImp();return}throw pe}
         var pages=[];
         for(var pn=1;pn<=doc.numPages;pn++){
           var tc=await (await doc.getPage(pn)).getTextContent();
-          pages.push(tc.items.map(function(t){return {s:t.str,x:t.transform[4],y:t.transform[5],w:t.width}}));
+          pages.push(tc.items.map(function(t){return {s:t.str,x:t.transform[4],y:t.transform[5],w:t.width,h:Math.abs(t.transform[3])||t.height||8}}));
         }
-        parsed=pdfParse(pages);
-        if(!parsed.length)throw new Error('I couldn’t find any transactions in this PDF. Scanned or photographed statements can’t be read — download the PDF, CSV or Excel version from net banking.');
+        parsed=Padaku.parse(pages);
+        if(parsed.textLines<3)throw new Error('This PDF has no text in it, so it looks scanned or photographed. Padaku can’t read those yet. Download the statement from net banking (PDF, CSV or Excel) and try again.');
+        if(!parsed.length)throw new Error('Padaku couldn’t find any transactions in this PDF. Tell me which bank it is from and I’ll teach it this layout. For now, the CSV or Excel version from net banking should work.');
+        info={opening:parsed.opening,closing:parsed.closing};
       }else{
+        if(!window.Padaku)await loadScript('lib/padaku.js');
         await loadXLSX();
         var wb;
         if(/\.(csv|txt)$/i.test(f.name)){wb=XLSX.read(await f.text(),{type:'string',raw:true})}
@@ -809,14 +771,30 @@ body.noscroll{overflow:hidden}
           parsed=parseRows(rows);if(parsed&&parsed.length)break;
         }
         if(!parsed||!parsed.length)throw new Error('I couldn’t find the date and amount columns in this file. Tell me which bank it is from and I’ll adjust.');
+        info={opening:parsed.opening==null?null:parsed.opening,closing:null};
       }
-      imp={name:f.name,rows:prepRows(parsed)};impMsg='';
+      var list0=parsed.slice();
+      imp={name:f.name,rows:prepRows(list0),opening:info.opening,closing:info.closing};impMsg='';
+      runCheck();
     }catch(err){imp=null;impMsg='';impErr=err&&err.message?err.message:'Could not read this file.'}
     renderImp();
   }
   function fmtD(k){return fromKey(k).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}
   function renderImp(){
     var b=$('impBody');b.textContent='';
+    if(!imp&&impPw){
+      b.appendChild(el('div','isum',impPw.file.name));
+      b.appendChild(el('div',impPw.wrong?'ierr':'ihint',impPw.wrong?'That password didn’t work. Try again.':'This PDF is locked with a password. Type it here to open it. Padaku only uses it to open this file and doesn’t save it.'));
+      var f1=el('form','pw'),pin=el('input');pin.type='password';pin.autocomplete='off';pin.placeholder='Statement password';
+      var ob=el('button','pill pri','Open');ob.type='submit';
+      f1.appendChild(pin);f1.appendChild(ob);
+      f1.addEventListener('submit',function(ev){ev.preventDefault();if(pin.value)onFile(impPw.file,pin.value)});
+      b.appendChild(f1);
+      b.appendChild(el('div','ihint','Usually it’s in your bank’s email. Common ones: SBI uses your account number (or mobile digits + date of birth), HDFC your customer ID, and many others your name and date of birth together.'));
+      var cx0=el('button','pill','Cancel');cx0.style.marginTop='8px';cx0.addEventListener('click',function(){impPw=null;renderImp()});b.appendChild(cx0);
+      setTimeout(function(){try{pin.focus()}catch(e){}},50);
+      return;
+    }
     if(!imp){
       var lab=el('label','fbtn');lab.appendChild(document.createTextNode('📄 Choose statement (PDF, CSV or Excel)'));
       var inp=el('input');inp.type='file';inp.id='stmt';inp.accept='.pdf,.csv,.xlsx,.xls,.txt';
@@ -824,7 +802,7 @@ body.noscroll{overflow:hidden}
       lab.appendChild(inp);b.appendChild(lab);
       if(impMsg)b.appendChild(el('div','ihint',impMsg));
       if(impErr)b.appendChild(el('div','ierr',impErr));
-      b.appendChild(el('div','ihint','Your file is read on this device only. Money received is marked automatically; you choose Personal, Household or Investment for each payment. Download it from your bank’s net banking as PDF, CSV or Excel.'));
+      b.appendChild(el('div','ihint','Your file is read on this device only. Padaku finds the columns itself, opens password-locked PDFs, and checks every line against the running balance. Money received is marked automatically; you choose Personal, Household or Investment for each payment. Scanned or photographed statements can’t be read yet.'));
       return;
     }
     var rows=imp.rows,ready=rows.filter(function(r){return r.choice&&r.choice!=='skip'}),todo=rows.filter(function(r){return !r.choice}).length;
@@ -842,11 +820,31 @@ body.noscroll{overflow:hidden}
     var go=el('button','pill pri','Import '+ready.length);go.disabled=!ready.length;go.addEventListener('click',doImport);
     var cx=el('button','pill','Cancel');cx.addEventListener('click',function(){imp=null;renderImp()});
     bar.appendChild(p3);bar.appendChild(p1);bar.appendChild(p2);bar.appendChild(go);bar.appendChild(cx);b.appendChild(bar);
+    var chk=imp.chk,badSet={};
+    if(chk){
+      (chk.bad||[]).forEach(function(i){badSet[i]=1});
+      var box=el('div','pchk '+(chk.ok?'ok':'warn'));
+      if(chk.ok){
+        box.appendChild(el('b',null,'✓ Balance check passed'));
+        box.appendChild(document.createTextNode('Opening '+fmt.format(chk.opening)+' → closing '+fmt.format(chk.end)+(chk.closingOk?', same as the statement.':'. Every line adds up.')));
+      }else if(!chk.hasBal){
+        box.appendChild(el('b',null,'Couldn’t double-check this one'));
+        box.appendChild(document.createTextNode('This statement has no running balance, so check the amounts and in/out yourself. Tap ⇅ to flip one.'));
+      }else{
+        var nb=chk.bad.length;
+        box.appendChild(el('b',null,'⚠ '+(nb?nb+(nb===1?' line doesn’t':' lines don’t')+' add up':'Closing balance doesn’t match')));
+        box.appendChild(document.createTextNode((nb?'They’re highlighted below. Tap ⇅ to flip money in/out, or Skip the line. A line may also be missing just above a highlighted one. ':'')+(chk.closingOk===false?'Padaku got '+fmt.format(chk.end)+' at the end, but the statement says '+fmt.format(chk.closing)+'.':'')));
+      }
+      b.appendChild(box);
+    }else b.appendChild(el('div','ihint','No running balance in this file, so Padaku couldn’t double-check it.'));
     if(rows.some(function(r){return r.dupe}))b.appendChild(el('div','ihint','Rows marked “already added” match something you typed by hand and are skipped. Tap a type to include one anyway.'));
-    rows.forEach(function(r){
-      var row=el('div','irow'),l1=el('div','l1'),l=el('span',null,fmtD(r.date));
+    rows.forEach(function(r,ri){
+      var row=el('div','irow'+(badSet[ri]?' bad':'')),l1=el('div','l1'),l=el('span',null,fmtD(r.date));
       if(r.added)l.appendChild(el('span','tag',' · already imported'));else if(r.dupe)l.appendChild(el('span','tag',' · already added'));
-      l1.appendChild(l);l1.appendChild(el('b',null,(r.dir==='in'?'+':'−')+fmt.format(r.amt)));
+      l1.appendChild(l);var ab=el('b',null,(r.dir==='in'?'+':'−')+fmt.format(r.amt));
+      if(!r.added&&(badSet[ri]||!chk||!chk.hasBal)){var fl=el('button','flip','⇅');fl.title='Flip money in / out';fl.setAttribute('aria-label','Flip money in or out');
+        fl.addEventListener('click',function(){r.dir=r.dir==='in'?'out':'in';r.choice=r.dir==='in'?'received':(/zerodha/i.test(r.desc)?'investment':null);runCheck();renderImp()});ab.appendChild(fl)}
+      l1.appendChild(ab);
       row.appendChild(l1);row.appendChild(el('div','ds',r.desc||'(no description)'));
       var ch=el('div','chips');
       var opts=r.dir==='in'?[['received','Received','r'],['skip','Skip','s']]:[['personal','Personal','p'],['household','Household','h'],['investment','Investment','i'],['skip','Skip','s']];
