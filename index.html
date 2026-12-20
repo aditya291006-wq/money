@@ -93,6 +93,24 @@ button,input{font:inherit;color:inherit}
     <div class="sub" id="balsub">Loading…</div>
   </div>
 
+  <div class="card wk" id="wkCard" style="display:none">
+    <div class="wkh"><b>🔔 Weekly check-in</b><span id="wkRange"></span></div>
+    <p class="wkp">Log any spends you missed, or upload your latest statement.</p>
+    <div class="wkgrid">
+      <div class="ms-g"><b id="wkRec">₹0</b><span>Received</span></div>
+      <div class="ms-b"><b id="wkPer">₹0</b><span>Personal</span></div>
+      <div class="ms-o"><b id="wkHou">₹0</b><span>Household</span></div>
+      <div class="ms-y"><b id="wkInv">₹0</b><span>Investment</span></div>
+    </div>
+    <div class="wkline"><span>Total spent this week</span><b id="wkSpent">₹0</b></div>
+    <div class="wkline"><span>Balance in hand</span><b id="wkBal">₹0</b></div>
+    <div class="ihint" id="wkGap"></div>
+    <div class="bkrow wkbtns">
+      <button class="pill" id="wkUp">Upload statement</button>
+      <button class="pill pri" id="wkDone">Done</button>
+    </div>
+  </div>
+
   <div class="nav">
     <button class="ib" id="prev" aria-label="Previous day">‹</button>
     <div class="lbl" id="dayLbl">Today<small></small></div>
@@ -254,6 +272,17 @@ button,input{font:inherit;color:inherit}
     <div class="ihint" id="bkMsg"></div>
   </div>
 
+  <div class="card imp" id="remCard">
+    <h2>Sunday reminder</h2>
+    <div class="ihint" style="margin:0 0 10px">Every Sunday from 6 PM, a check-in card with the week's totals shows at the top when you open the app. For a phone alert too, add the reminder to your Calendar.</div>
+    <div class="bkrow">
+      <a class="pill pri" id="remCal" href="reminder.ics">Add Sunday 8 PM alert to Calendar</a>
+    </div>
+    <div class="bkrow" style="margin-top:8px">
+      <button class="pill" id="remShow">Show weekly check-in</button>
+    </div>
+  </div>
+
   <div class="warn" id="warn">Cloud saving isn't available here — entries are kept on this device only.</div>
   <div class="hist">
     <div class="hh" id="hh">Entries</div>
@@ -318,6 +347,19 @@ input{font-size:16px!important;-webkit-appearance:none;appearance:none;border-ra
 }
 </style>
 <style>
+.wk{border:2px solid var(--to)!important;padding:16px;margin-top:14px}
+.wkgrid .ms-g{background:var(--tg)}.wkgrid .ms-b{background:var(--tb)}.wkgrid .ms-o{background:var(--to)}.wkgrid .ms-y{background:var(--ty)}
+.wkh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.wkh b{font-size:17px}.wkh span{font-size:13px;color:var(--mute)}
+.wkp{margin:6px 0 12px;font-size:14px;color:var(--mute)}
+.wkgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.wkgrid div{border-radius:14px;padding:10px 12px;display:flex;flex-direction:column}
+.wkgrid b{color:var(--tk)!important;font-size:18px;font-family:Georgia,"Times New Roman",serif}
+.wkgrid span{color:var(--tk)!important;opacity:.8;font-size:12px}
+.wkline{display:flex;justify-content:space-between;padding:7px 2px;border-top:1px solid var(--line);font-size:14px}
+.wkline b{font-size:16px}
+.wkbtns{margin-top:12px}
+a.pill{text-decoration:none;color:inherit}a.pill.pri{color:var(--heroink)}
 .bkrow{display:flex;gap:8px;flex-wrap:wrap}
 .bkrow .pill{display:inline-flex;align-items:center;justify-content:center;flex:1;min-height:46px;font-weight:700;font-size:15px}
 </style>
@@ -795,10 +837,34 @@ input{font-size:16px!important;-webkit-appearance:none;appearance:none;border-ra
     r.readAsText(f);
   });
 
-  var _render=render;render=function(){_render();showLast()};
+
+  // ---- weekly check-in (Sunday 6 PM until Tuesday, until marked done) ----
+  var wkForce=false;
+  function wkEnd(now){var d=new Date(now.getFullYear(),now.getMonth(),now.getDate());var back=d.getDay();d.setDate(d.getDate()-back);return d}
+  function renderWeek(){
+    var now=new Date(),sun=wkEnd(now),sunK=dayKey(sun),dow=now.getDay();
+    var due=(dow===0&&now.getHours()>=18)||dow===1||dow===2;
+    var done=null;try{done=localStorage.getItem('mt-weekdone')}catch(e){}
+    var show=wkForce||(due&&done!==sunK);
+    $('wkCard').style.display=show?'':'none';if(!show)return;
+    var mon=new Date(sun);mon.setDate(mon.getDate()-6);var monK=dayKey(mon);
+    var all=list(),wk=all.filter(function(e){return e.date>=monK&&e.date<=sunK}),t=sums(wk),tot=sums(all);
+    var bal=tot.received-tot.personal-tot.household-tot.investment;
+    var o={day:'numeric',month:'short'};
+    $('wkRange').textContent=mon.toLocaleDateString('en-IN',o)+' – '+sun.toLocaleDateString('en-IN',o);
+    $('wkRec').textContent=fmt.format(t.received);$('wkPer').textContent=fmt.format(t.personal);$('wkHou').textContent=fmt.format(t.household);$('wkInv').textContent=fmt.format(t.investment);
+    $('wkSpent').textContent=fmt.format(t.personal+t.household);
+    $('wkBal').textContent=(bal<0?'−':'')+fmt.format(Math.abs(bal));
+    var miss=[];for(var i=0;i<7;i++){var d=new Date(mon);d.setDate(d.getDate()+i);var k=dayKey(d);if(k>todayK)break;if(!wk.some(function(e){return e.date===k}))miss.push(d.toLocaleDateString('en-IN',{weekday:'short'}))}
+    $('wkGap').textContent=miss.length?'No entries on '+miss.join(', ')+'. Did you miss anything?':'You logged something every day this week. Nice.';
+  }
+  $('wkDone').addEventListener('click',function(){try{localStorage.setItem('mt-weekdone',dayKey(wkEnd(new Date())))}catch(e){}wkForce=false;renderWeek();toast('Check-in done. See you next Sunday')});
+  $('wkUp').addEventListener('click',function(){var c=document.querySelector('.card.imp');if(c)c.scrollIntoView({behavior:'smooth',block:'start'})});
+  $('remShow').addEventListener('click',function(){wkForce=true;renderWeek();$('wkCard').scrollIntoView({behavior:'smooth',block:'center'})});
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)renderWeek()});
+  var _render=render;render=function(){_render();showLast();renderWeek()};
   // ---- boot ----
   lsLoad(); render(); renderImp(); showLast();
-  $('balsub').textContent='Loading…';
   var settled=false;
   function fallback(){if(settled)return;settled=true;$('warn').style.display='block';render()}
 

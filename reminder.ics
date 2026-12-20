@@ -1,0 +1,30 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Money tracker//Weekly reminder//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+BEGIN:VTIMEZONE
+TZID:Asia/Kolkata
+BEGIN:STANDARD
+DTSTART:19700101T000000
+TZOFFSETFROM:+0530
+TZOFFSETTO:+0530
+TZNAME:IST
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:money-tracker-weekly-checkin@aditya291006-wq.github.io
+DTSTAMP:20261220T000000Z
+DTSTART;TZID=Asia/Kolkata:20261227T200000
+DURATION:PT10M
+RRULE:FREQ=WEEKLY;BYDAY=SU
+SUMMARY:Money tracker: weekly check-in
+DESCRIPTION:Log any spends you missed or upload your latest statement. Open the app to see this week's totals: https://aditya291006-wq.github.io/money/
+URL:https://aditya291006-wq.github.io/money/
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Money tracker weekly check-in
+TRIGGER:PT0M
+END:VALARM
+END:VEVENT
+END:VCALENDAR
