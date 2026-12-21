@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Money">
 <meta name="theme-color" content="#eadcc6">
 <meta name="claude:search" content="A simple personal money tracker with a monthly calendar. Type an amount and tap Received, Personal, Household or Investment; the date is added automatically. See each day's money in and out, edit notes on past entries, and open the calendar for month totals. Also called a pocket money or expense diary.">
-<script>if("serviceWorker" in navigator)addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});</script>
+<script>if("serviceWorker" in navigator){var _had=!!navigator.serviceWorker.controller,_rl=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(_had&&!_rl){_rl=true;location.reload()}});addEventListener("load",function(){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){r.update()}).catch(function(){})})}</script>
 <script>try{var _t=localStorage.getItem("mt-theme")}catch(e){}try{document.documentElement.dataset.palette=localStorage.getItem("mt-palette")||"classic"}catch(e){}document.documentElement.dataset.theme=_t||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light")</script>
 <style>
 :root,[data-theme=light]{color-scheme:light;--bg:#eadcc6;--card:#f8f0e1;--ink:#3a281b;--mute:#8a7158;--line:#d8c4a4;--hero1:#6b4428;--hero2:#4a2e1a;--heroink:#f8ecd6;--green:#4f7a35;--green-bg:#dfe6c4;--blue:#46678a;--blue-bg:#d9e2e6;--orange:#b04e24;--orange-bg:#f2d5bb;--yellow:#8d6400;--yellow-bg:#f1dea0;--red:#b3392a;--red-bg:#f0c4b6}
