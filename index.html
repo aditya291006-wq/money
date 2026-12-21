@@ -1035,6 +1035,22 @@ body.noscroll{overflow:hidden}
 #gbtn{width:100%;min-height:52px;border:0;border-radius:14px;background:#fff;color:#1f1f1f;font-size:17px;font-weight:700;cursor:pointer}
 #lgerr{margin-top:12px;font-size:14px;color:#ffb3a3}
 </style>
+<div id="nameBox" style="display:none"><div class="nbx">
+  <h2>What should we call you?</h2>
+  <p>We'll greet you with this name each time you open the app.</p>
+  <input id="nameIn" class="note" type="text" maxlength="30" autocomplete="given-name" placeholder="Your name" aria-label="Your name">
+  <button class="pill pri" id="nameSave" disabled>Save</button>
+  <div class="ihint" id="nameErr"></div>
+</div></div>
+<div id="hello" role="status"></div>
+<style>
+#nameBox{position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.5);align-items:center;justify-content:center;padding:24px}
+#nameBox .nbx{background:var(--card);color:var(--ink);border-radius:22px;padding:22px;max-width:360px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+#nameBox h2{margin:0 0 6px;font:700 22px Georgia,serif}#nameBox p{margin:0 0 14px;color:var(--mute);font-size:14px}
+#nameBox .pill{width:100%;min-height:48px;margin-top:12px;font-size:16px}
+#hello{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 70px);transform:translate(-50%,-20px);opacity:0;pointer-events:none;z-index:9997;background:linear-gradient(145deg,var(--hero1),var(--hero2));color:var(--heroink);padding:12px 20px;border-radius:999px;font-weight:700;font-size:16px;box-shadow:0 10px 30px rgba(0,0,0,.3);transition:opacity .4s,transform .4s;white-space:nowrap}
+#hello.on{opacity:1;transform:translate(-50%,0)}
+</style>
 <script type="module">
 if(/\.vercel\.app$/.test(location.hostname)){
   const $=i=>document.getElementById(i),box=$('login'),err=$('lgerr')
@@ -1075,6 +1091,24 @@ if(/\.vercel\.app$/.test(location.hostname)){
       setStatus('☁ Synced '+new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}))
     }catch(e){setStatus('☁ Sync paused: '+(e.message||'offline')+'. Will retry.')}
   }
+
+  // ---- name + welcome ----
+  const hello=t=>{const h=$('hello');h.textContent=t;h.classList.add('on');setTimeout(()=>h.classList.remove('on'),3200)}
+  const nameKey=()=>'mt-name-'+uid
+  let greetedAt=0
+  const greet=()=>{const n=LS.get(nameKey(),null);if(n&&Date.now()-greetedAt>30*60e3){greetedAt=Date.now();hello('Welcome back, '+n+' 👋')}}
+  function askName(pre){$('nameIn').value=pre||'';$('nameSave').disabled=!$('nameIn').value.trim();$('nameErr').textContent='';$('nameBox').style.display='flex';setTimeout(()=>$('nameIn').focus(),50)}
+  $('nameIn').addEventListener('input',()=>{$('nameSave').disabled=!$('nameIn').value.trim()})
+  $('nameIn').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('nameSave').disabled)$('nameSave').click()})
+  $('nameSave').onclick=async()=>{const n=$('nameIn').value.trim().slice(0,30);if(!n||!uid)return
+    $('nameSave').disabled=true
+    const {error}=await sb.from('user_settings').upsert({user_id:uid,display_name:n,updated_at:new Date().toISOString()})
+    if(error){$('nameErr').textContent='Couldn’t save: '+error.message;$('nameSave').disabled=false;return}
+    LS.set(nameKey(),n);$('nameBox').style.display='none';greetedAt=0;hello('Welcome, '+n+' 👋');greetedAt=Date.now()}
+  async function loadName(session){
+    if(navigator.onLine){try{const {data}=await sb.from('user_settings').select('display_name').maybeSingle();if(data&&data.display_name)LS.set(nameKey(),data.display_name);else if(!LS.get(nameKey(),null)){const full=(session.user.user_metadata&&(session.user.user_metadata.full_name||session.user.user_metadata.name))||'';askName(full.split(' ')[0]);return}}catch(e){}}
+    greet()
+  }
   async function start(session){
     if(!session||uid===session.user.id)return
     uid=session.user.id
@@ -1090,7 +1124,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
       LS.set('mt-owner',uid)
     }
     if(status)status.title=session.user.email||''
-    await flush();await pull()
+    await flush();await pull();await loadName(session)
   }
   try{
     const {createClient}=await import('https://esm.sh/@supabase/supabase-js@2')
@@ -1098,6 +1132,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     const m=$('remShow')
     if(m){
       status=document.createElement('div');status.className='ihint';status.style.cssText='margin:14px 4px 0'
+      const nb=document.createElement('button');nb.className='mitem';nb.textContent='✏️ Change my name';nb.onclick=()=>{if(uid)askName(LS.get(nameKey(),''))};m.parentNode.appendChild(nb)
       const b=document.createElement('button');b.className='mitem';b.textContent='Sign out'
       b.onclick=async()=>{await flush();await sb.auth.signOut()}
       m.parentNode.appendChild(b);m.parentNode.appendChild(status)
@@ -1107,7 +1142,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-cats-dirty');catsDirty=false}})
     $('gbtn').onclick=async()=>{err.textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)err.textContent=error.message}
     addEventListener('online',()=>{flush().then(pull)})
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid)flush().then(pull)})
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid){flush().then(pull);greet()}})
   }catch(e){/* offline: keep the app usable with what is on this phone */}
 }
 </script>
