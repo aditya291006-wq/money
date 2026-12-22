@@ -105,7 +105,8 @@ window.showWelcome=function(name,first){var w=document.getElementById('welcome')
 </style>
 <div class="wrap">
   <div class="top">
-    <h1><small>Pocket ledger</small>Money tracker</h1>
+    <div class="hd"><h1 id="hdHi">Hi there 👋</h1><div class="hdd" id="hdDate"></div></div>
+    <script>window.setHead=function(){var n=null;try{n=JSON.parse(localStorage.getItem('mt-lastname')||'null')}catch(e){}var h=new Date().getHours();document.getElementById('hdHi').textContent=n?'Hi '+n+' 👋':(h<12?'Good morning':h<17?'Good afternoon':'Good evening');document.getElementById('hdDate').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})};setHead();document.addEventListener('visibilitychange',function(){if(!document.hidden)setHead()})</script>
     <div class="tbtns"><button class="ib" id="menuBtn" aria-label="Open menu" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <button class="ib th" id="themeBtn" aria-label="Switch day or night theme" title="Day / night"></button></div>
   </div>
@@ -464,6 +465,7 @@ a.pill{text-decoration:none;color:inherit}
 [data-palette=gb] .wk{border-color:#1fa37a!important}
 .qotd{margin:10px 4px 0;padding:10px 14px;border-left:4px solid var(--hero1);background:var(--card);border-radius:14px}.qotd span{font-size:12px;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:.04em}.qotd p{margin:3px 0 0;font:600 15px/1.35 Georgia,serif}
 .tbtns{display:flex;gap:8px}
+.hd{min-width:0}.hd h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hdd{font-size:13px;color:var(--mute);margin-top:3px;font-weight:500}
 .dback{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .25s;z-index:40}
 .dback.on{opacity:1;pointer-events:auto}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(92vw,440px);background:var(--bg);z-index:41;overflow-y:auto;-webkit-overflow-scrolling:touch;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 30px);box-shadow:-10px 0 30px rgba(0,0,0,.25);overscroll-behavior:contain}
@@ -1117,7 +1119,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
   const hello=t=>{const h=$('hello');h.textContent=t;h.classList.add('on');setTimeout(()=>h.classList.remove('on'),3200)}
   const nameKey=()=>'mt-name-'+uid
   let greetedAt=0
-  const greet=()=>{const n=LS.get(nameKey(),null);if(n)LS.set('mt-lastname',n);if(window._welcomed){greetedAt=window._welcomed;window._welcomed=0}if(n&&Date.now()-greetedAt>30*60e3){greetedAt=Date.now();window.showWelcome(n)}}
+  const greet=()=>{const n=LS.get(nameKey(),null);if(n){LS.set('mt-lastname',n);window.setHead()}if(window._welcomed){greetedAt=window._welcomed;window._welcomed=0}if(n&&Date.now()-greetedAt>30*60e3){greetedAt=Date.now();window.showWelcome(n)}}
   function askName(pre){$('nameIn').value=pre||'';$('nameSave').disabled=!$('nameIn').value.trim();$('nameErr').textContent='';$('nameBox').style.display='flex';setTimeout(()=>$('nameIn').focus(),50)}
   $('nameIn').addEventListener('input',()=>{$('nameSave').disabled=!$('nameIn').value.trim()})
   $('nameIn').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('nameSave').disabled)$('nameSave').click()})
@@ -1125,7 +1127,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     $('nameSave').disabled=true
     const {error}=await sb.from('user_settings').upsert({user_id:uid,display_name:n,updated_at:new Date().toISOString()})
     if(error){$('nameErr').textContent='Couldn’t save: '+error.message;$('nameSave').disabled=false;return}
-    LS.set(nameKey(),n);LS.set('mt-lastname',n);$('nameBox').style.display='none';window.showWelcome(n,true);greetedAt=Date.now()}
+    LS.set(nameKey(),n);LS.set('mt-lastname',n);window.setHead();$('nameBox').style.display='none';window.showWelcome(n,true);greetedAt=Date.now()}
   async function loadName(session){
     if(navigator.onLine){try{const {data}=await sb.from('user_settings').select('display_name').maybeSingle();if(data&&data.display_name)LS.set(nameKey(),data.display_name);else if(!LS.get(nameKey(),null)){const full=(session.user.user_metadata&&(session.user.user_metadata.full_name||session.user.user_metadata.name))||'';askName(full.split(' ')[0]);return}}catch(e){}}
     greet()
@@ -1160,7 +1162,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     }
     const {data:{session}}=await sb.auth.getSession()
     show(!session);if(session)start(session)
-    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-lastname');LS.del('mt-cats-dirty');catsDirty=false}})
+    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-lastname');window.setHead();LS.del('mt-cats-dirty');catsDirty=false}})
     $('gbtn').onclick=async()=>{err.textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)err.textContent=error.message}
     addEventListener('online',()=>{flush().then(pull)})
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid){flush().then(pull);greet()}})
