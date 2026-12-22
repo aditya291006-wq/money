@@ -2,7 +2,7 @@
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same Google client the app's sign-in uses),
 // and optionally ANTHROPIC_API_KEY, which lets it learn alert formats it has not seen (learn.ts).
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { bankName, bodyText, findExisting, fromBank, istDate, looksLikeAlert, nextDay, parseAlert, QUERY, QUERY_IN, readFormat, typeFor } from './parse.js'
+import { bankName, bodyText, findExisting, fromBank, istDate, looksLikeAlert, parseAlert, QUERY, statementDays, readFormat, typeFor } from './parse.js'
 import { canLearn, learnFormat } from './learn.ts'
 
 const APP = 'https://money-eta-topaz.vercel.app'
@@ -10,7 +10,6 @@ const REDIRECT = APP + '/'
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/'
 const PER_RUN = 120
-const SALARY = 40000, LOOK_BACK = 60 // reading starts at the latest credit this big, looking back this many days
 const LEARN_PER_USER = 8, LEARN_PER_DAY = 40 // AI calls in 24 hours, to keep the cost small
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
@@ -71,7 +70,7 @@ async function status(uid: string) {
   const waiting = link ? must(await db.from('mail_seen').select('subject, received_at, domain, tries').eq('user_id', uid).eq('result', 'unread').order('received_at', { ascending: false }).limit(200))! : []
   const next = waiting.find(r => r.domain && r.tries < 1)
   return {
-    allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, startKind: link?.start_kind, lastSync: link?.last_sync,
+    allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync,
     unread: waiting.slice(0, 5).map(r => ({ subject: r.subject, received_at: r.received_at, bank: r.domain ? bankName(r.domain) : null })),
     learn: next && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
   }
@@ -88,7 +87,7 @@ async function learn(uid: string) {
   const rows = must(await db.from('mail_seen').select('msg_id, domain').eq('user_id', uid).eq('result', 'unread').lt('tries', 1).order('received_at', { ascending: false }).limit(20))!
   const row = rows.find(r => r.domain)
   if (!row) return { learned: false, ...(await status(uid)) }
-  const token = await access(link), m = await gmail(`messages/${row.msg_id}?format=full`, token)
+  const m = await gmail(`messages/${row.msg_id}?format=full`, await access(link))
   const text = bodyText(m.payload), ms = Number(m.internalDate)
   let learned = !!read(await formats([row.domain]), row.domain, text, ms) // a friend's email may have taught it already
   if (!learned) {
@@ -99,54 +98,20 @@ async function learn(uid: string) {
   }
   if (learned) {
     must(await db.from('mail_seen').delete().eq('user_id', uid).eq('result', 'unread').eq('domain', row.domain))
-    // the salary may have been in the wording just learned
-    let start = {}
-    if (link.start_kind === 'month') {
-      const found = await findSalary(token)
-      const added = must(await db.from('mail_seen').select('msg_id').eq('user_id', uid).eq('result', 'added').limit(1))!
-      if (found && (found.since < link.since || !added.length)) start = found
-    }
-    must(await db.from('mail_links').update({ ...start, last_sync: null }).eq('user_id', uid)) // look at those emails again
+    must(await db.from('mail_links').update({ last_sync: null }).eq('user_id', uid)) // look at those emails again
   }
   return { learned, ...(await status(uid)) }
 }
 
-type Start = { since: string; since_at: string | null; start_kind: 'statement' | 'salary' | 'month' }
-async function listIds(q: string, token: string, max = Infinity) {
+async function listIds(q: string, token: string) {
   const ids: string[] = []
   let page = ''
   do {
     const j = await gmail(`messages?maxResults=500&q=${encodeURIComponent(q)}${page ? '&pageToken=' + page : ''}`, token)
     for (const m of j.messages ?? []) ids.push(m.id)
     page = j.nextPageToken ?? ''
-  } while (page && ids.length < max)
-  return ids.slice(0, max)
-}
-
-// The latest credit of SALARY or more, so the balance begins with the money that came in. Gmail lists newest first.
-async function findSalary(token: string): Promise<Start | null> {
-  const ids = await listIds(`${QUERY_IN} after:${Math.floor(Date.now() / 1000) - LOOK_BACK * 86400}`, token, 400)
-  for (let i = 0; i < ids.length; i += 20) {
-    const mails = (await Promise.all(ids.slice(i, i + 20).map(id => gmail(`messages/${id}?format=full`, token))))
-      .map(m => ({ m, ms: Number(m.internalDate), domain: fromBank(m.payload?.headers ?? []) as string | null })).filter(x => x.domain).sort((a, b) => b.ms - a.ms)
-    const known = await formats([...new Set(mails.map(x => x.domain!))])
-    for (const { m, ms, domain } of mails) {
-      const x = read(known, domain!, bodyText(m.payload), ms)
-      if (x && x.dir === 'in' && x.amount >= SALARY) return { since: x.date, since_at: new Date(ms).toISOString(), start_kind: 'salary' }
-    }
-  }
-  return null
-}
-
-// After the last imported statement if there is one (it already covers earlier days), else the salary, else this month.
-async function findStart(uid: string, token: string): Promise<Start> {
-  const today = istDate(Date.now()), earliest = istDate(Date.now() - LOOK_BACK * 864e5)
-  const last = must(await db.from('entries').select('date').eq('user_id', uid).eq('src', 'stmt').eq('deleted', false).order('date', { ascending: false }).limit(1))!
-  if (last.length) {
-    const next = nextDay(last[0].date)
-    return { since: next < earliest ? earliest : next > today ? today : next, since_at: null, start_kind: 'statement' }
-  }
-  return await findSalary(token) ?? { since: today.slice(0, 8) + '01', since_at: null, start_kind: 'month' }
+  } while (page)
+  return ids
 }
 
 async function connect(uid: string, code: string) {
@@ -156,9 +121,9 @@ async function connect(uid: string, code: string) {
   if (!String(tok.scope).split(' ').includes(SCOPE) || !tok.refresh_token) throw new Fail('Gmail permission was not given. Connect again and allow reading email.')
   const { emailAddress } = await gmail('profile', tok.access_token)
   const old = await getLink(uid), same = old?.email === emailAddress
-  // connecting the same Gmail again carries on from where it was
-  const start: Start = same ? { since: old.since, since_at: old.since_at, start_kind: old.start_kind } : await findStart(uid, tok.access_token)
-  must(await db.from('mail_links').upsert({ user_id: uid, email: emailAddress, token_enc: await seal(tok.refresh_token), ...start, expired: false, last_sync: same ? old.last_sync : null }))
+  // begin at the 1st of this month; connecting the same Gmail again carries on from where it was
+  const since = same ? old.since : istDate(Date.now()).slice(0, 8) + '01'
+  must(await db.from('mail_links').upsert({ user_id: uid, email: emailAddress, token_enc: await seal(tok.refresh_token), since, expired: false, last_sync: same ? old.last_sync : null }))
   return status(uid)
 }
 
@@ -202,6 +167,7 @@ async function sync(uid: string) {
     const used = new Set<string>(done.map(r => r.entry_id))
     const mails = msgs.map(m => { const headers = m.payload?.headers ?? []; return { m, headers, ms: Number(m.internalDate), domain: fromBank(headers) as string | null } })
     const known = await formats([...new Set(mails.map(x => x.domain).filter(Boolean))] as string[])
+    const covered = statementDays(existing)
     const rows = new Map<string, Record<string, unknown>>(), log = []
     for (const { m, headers, ms, domain } of mails) {
       const rec = { user_id: uid, msg_id: m.id, received_at: new Date(ms).toISOString(), result: 'ignored', entry_id: null as string | null, subject: null as string | null, domain }
@@ -213,9 +179,10 @@ async function sync(uid: string) {
         rec.subject = (domain ? '' : 'Not confirmed as a bank: ') + String(headers.find((h: { name: string }) => h.name.toLowerCase() === 'subject')?.value ?? '').replace(/\d{3,}/g, '…').slice(0, 120)
         continue
       }
-      if (x.date < link.since || (link.since_at && ms < Date.parse(link.since_at))) continue
+      if (x.date < link.since) continue
       const hit = findExisting(x, existing, used)
       if (hit) { used.add(hit.id); rec.result = 'matched'; rec.entry_id = hit.id; continue }
+      if (covered.has(x.date)) continue // the statement has that whole day, so this was left out or deleted on purpose
       const id = x.rrn ? 'm-' + x.rrn : 'm-g' + m.id
       rec.result = 'added'; rec.entry_id = id
       if (!rows.has(id)) rows.set(id, { user_id: uid, id, type: typeFor(x), amount: x.amount, date: x.date, ts: rec.received_at, note: x.who, src: 'mail' })

@@ -1,7 +1,7 @@
 // Run: node --test tests/*.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, looksLikeAlert, parseAlert, readFormat, typeFor } from '../supabase/functions/bank-mail/parse.js'
+import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, looksLikeAlert, parseAlert, readFormat, statementDays, typeFor } from '../supabase/functions/bank-mail/parse.js'
 
 const at = Date.parse('2026-12-21T14:35:00Z') // 8:05 PM IST
 const UPI = 'Dear Customer, Rs.29.00 has been successfully debited from your Kotak Bank Account ending XXXX on 21-12-26 to Example Services India Pvt Ltd under UPI Reference Number (RRN) 635500000001. Need assistance? Phone Banking: Call us'
@@ -103,4 +103,13 @@ test('learning: made-up pieces are refused', () => {
   assert.equal(buildFormat(t, { amount: '99', phrase: 'moved out as debit' }), null)
   assert.equal(buildFormat(t, { amount: '10', phrase: 'has been debited' }), null)
   assert.equal(buildFormat(t, { amount: '10', phrase: 'moved out as debit', who: 'NOT THERE' }), null)
+})
+
+test('an imported statement is not counted again', () => {
+  const x = parseAlert(UPI, at), st = (id, date, amount = 29) => ({ id, src: 'stmt', type: 'personal', amount, date, note: '' })
+  assert.equal(findExisting(x, [st('a', '2026-12-20'), st('b', '2026-12-21')], new Set()).id, 'b')
+  assert.equal(findExisting(x, [st('a', '2026-12-22')], new Set()).id, 'a')
+  assert.equal(findExisting(x, [st('a', '2026-12-23')], new Set()), null)
+  assert.equal(findExisting(x, [{ ...st('a', '2026-12-22'), src: null }], new Set()), null)
+  assert.deepEqual([...statementDays([st('a', '2026-12-19'), st('b', '2026-12-20'), st('c', '2026-12-21'), { ...st('d', '2026-12-25'), src: 'mail' }])], ['2026-12-19', '2026-12-20'])
 })

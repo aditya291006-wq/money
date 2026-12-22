@@ -13,13 +13,11 @@ const BANK_IN = ['kotak', 'hdfcbank', 'icici', 'axis', 'sbi', 'yes', 'idfcfirst'
 // Gmail search for likely alerts. parseAlert and fromBank make the real decision.
 const FROM = `from:(bank.in OR ${BANK_IN.map(b => b + '.bank.in').join(' OR ')} OR ${Object.keys(BANKS).join(' OR ')})`
 export const QUERY = FROM + ' {debited credited withdrawn deducted deposited "has a debit" "has a credit" "has credit" "debit card"}'
-export const QUERY_IN = FROM + ' {credited deposited "has a credit" "has credit"}'
 
 const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }
 const pad = n => String(n).padStart(2, '0')
 
 export const istDate = ms => new Date(ms + 5.5 * 3600e3).toISOString().slice(0, 10)
-export const nextDay = k => new Date(Date.parse(k + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10)
 
 export function decode(data) {
   const bin = atob(data.replace(/-/g, '+').replace(/_/g, '/'))
@@ -202,5 +200,14 @@ export function typeFor(x) {
 export function findExisting(x, entries, used) {
   const side = e => (e.type === 'received' ? 'in' : 'out')
   const free = entries.filter(e => !used.has(e.id) && e.src !== 'mail' && side(e) === x.dir && Math.abs(Number(e.amount) - x.amount) < 0.005)
-  return (x.rrn && free.find(e => (e.note || '').includes(x.rrn))) || free.find(e => e.date === x.date) || null
+  return (x.rrn && free.find(e => (e.note || '').includes(x.rrn))) || free.find(e => e.date === x.date) ||
+    // a statement can date a payment a day before or after the email does
+    free.find(e => e.src === 'stmt' && Math.abs(Date.parse(e.date) - Date.parse(x.date)) <= 864e5) || null
+}
+
+// Days an imported statement covers in full. Its last day may be cut short, so that one is left out.
+export function statementDays(entries) {
+  const days = new Set(entries.filter(e => e.src === 'stmt').map(e => e.date))
+  days.delete([...days].sort().pop())
+  return days
 }
