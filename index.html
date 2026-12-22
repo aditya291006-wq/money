@@ -1172,7 +1172,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     const day=k=>new Date(k+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})
     $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. If your bank’s emails are new to the app, one sample is sent to Claude AI to learn the format, with long numbers like your account number disguised. The app is still in testing, so its owner has to add your Gmail address first.'
       :mail.expired?'Google has ended the connection to '+mail.email+'. Connect again to carry on. Nothing is lost.'
-      :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards.'+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
+      :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards'+(mail.startKind==='salary'?', the day ₹40,000 or more last came in':'')+'.'+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
     $('mailGo').textContent=on?'Check now':mail.expired?'Connect again':'Connect Gmail'
     $('mailOff').style.display=mail.connected?'':'none'
     const un=mail.unread||[]

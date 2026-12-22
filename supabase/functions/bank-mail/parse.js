@@ -11,7 +11,9 @@ const BANKS = {
 }
 const BANK_IN = ['kotak', 'hdfcbank', 'icici', 'axis', 'sbi', 'yes', 'idfcfirst', 'indusind', 'federal', 'pnb', 'bankofbaroda', 'canarabank', 'unionbankofindia', 'idbi', 'au', 'rbl', 'bandhan', 'bankofindia', 'indianbank']
 // Gmail search for likely alerts. parseAlert and fromBank make the real decision.
-export const QUERY = `from:(bank.in OR ${BANK_IN.map(b => b + '.bank.in').join(' OR ')} OR ${Object.keys(BANKS).join(' OR ')}) {debited credited withdrawn deducted deposited "has a debit" "has a credit" "debit card"}`
+const FROM = `from:(bank.in OR ${BANK_IN.map(b => b + '.bank.in').join(' OR ')} OR ${Object.keys(BANKS).join(' OR ')})`
+export const QUERY = FROM + ' {debited credited withdrawn deducted deposited "has a debit" "has a credit" "has credit" "debit card"}'
+export const QUERY_IN = FROM + ' {credited deposited "has a credit" "has credit"}'
 
 const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }
 const pad = n => String(n).padStart(2, '0')
