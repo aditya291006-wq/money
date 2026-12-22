@@ -14,7 +14,11 @@ test('payee with dots and commas in the amount', () => {
   const x = parseAlert(UPI.replace('Rs.29.00', 'Rs.1,25,000.50').replace('Example Services India Pvt Ltd', 'M.K. Stores Pvt. Ltd.'), at)
   assert.equal(x.amount, 125000.5); assert.equal(x.who, 'M.K. Stores Pvt. Ltd')
 })
-test('likely credit wordings (no real sample yet)', () => {
+test('UPI credit, as in the real alert', () => {
+  const t = 'Dear Customer, Rs.200.00 has been successfully credited to your Kotak Bank Account ending XXXX on 15-12-26 from EXAMPLE MIDDLE SURNAME under UPI Reference Number (RRN) 634900000003. Need assistance? Phone Banking: Call us'
+  assert.deepEqual(parseAlert(t, Date.parse('2026-12-15T09:00:00Z')), { dir: 'in', amount: 200, who: 'EXAMPLE MIDDLE SURNAME', date: '2026-12-15', rrn: '634900000003' })
+})
+test('other credit wordings (no real sample)', () => {
   const a = parseAlert('Rs.40,000.00 has been successfully credited to your Kotak Bank Account ending XXXX on 01-12-26 from A PARENT under UPI Reference Number (RRN) 633500000002.', Date.parse('2026-12-01T05:00:00Z'))
   assert.deepEqual(a, { dir: 'in', amount: 40000, who: 'A PARENT', date: '2026-12-01', rrn: '633500000002' })
   const b = parseAlert('Your account XXXX is credited with INR 500 on 21-Dec-2026 by EMPLOYER.', at)
