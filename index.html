@@ -1170,13 +1170,13 @@ if(/\.vercel\.app$/.test(location.hostname)){
     if(!mail||!mail.allowed)return
     const on=mail.connected&&!mail.expired
     const day=k=>new Date(k+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})
-    $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your Kotak alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only searches for emails from Kotak.'
+    $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. If your bank’s emails are new to the app, one sample is sent to Claude AI to learn the format, with long numbers like your account number disguised. The app is still in testing, so its owner has to add your Gmail address first.'
       :mail.expired?'Google has ended the connection to '+mail.email+'. Connect again to carry on. Nothing is lost.'
-      :'Reading Kotak alerts from '+mail.email+', from '+day(mail.since)+' onwards.'+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
+      :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards.'+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
     $('mailGo').textContent=on?'Check now':mail.expired?'Connect again':'Connect Gmail'
     $('mailOff').style.display=mail.connected?'':'none'
     const un=mail.unread||[]
-    $('mailUnread').textContent=un.length?'Couldn’t read these, so they were not added: '+un.map(x=>'“'+x.subject+'” ('+new Date(x.received_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+')').join(', '):''
+    $('mailUnread').textContent=un.length&&!mail.learn?'Not added, because the app can’t read this wording yet: '+un.map(x=>(x.bank?x.bank+' ':'')+'“'+x.subject+'” ('+new Date(x.received_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+')').join(', '):''
   }
   async function mailSync(byHand){
     if(!uid||mailBusy||!navigator.onLine||!mail||!mail.connected||mail.expired)return
@@ -1185,8 +1185,14 @@ if(/\.vercel\.app$/.test(location.hostname)){
     const me=uid;let ids=[]
     try{
       await flush()
-      for(let i=0;i<10;i++){const r=await mailCall({action:'sync'});if(uid!==me)return;ids=ids.concat(r.added);mailShow(r);if(!r.more)break}
-      mailMsg(ids.length?'':'No new bank emails.')
+      for(let i=0,tries=0;i<16;i++){const r=await mailCall({action:'sync'});if(uid!==me)return;ids=ids.concat(r.added);mailShow(r)
+        if(r.more)continue
+        if(!r.learn||tries++>=5)break
+        mailMsg('Learning how '+r.learn+' writes its emails. This can take a minute or two. Please keep the app open…')
+        const l=await mailCall({action:'learn'});if(uid!==me)return;mailShow(l)
+        if(!l.learned&&!l.learn)break
+      }
+      mailMsg(ids.length||(mail.unread||[]).length?'':'No new bank emails.')
     }catch(e){mailMsg(e.message,true)}
     finally{mailBusy=false;$('mailGo').disabled=false}
     if(ids.length&&uid===me){

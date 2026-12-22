@@ -1,13 +1,16 @@
-// Reads Kotak transaction alerts from the signed-in user's Gmail and adds them to their entries.
-// Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same Google client the app's sign-in uses).
+// Reads bank transaction alerts from the signed-in user's Gmail and adds them to their entries.
+// Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same Google client the app's sign-in uses),
+// and optionally ANTHROPIC_API_KEY, which lets it learn alert formats it has not seen (learn.ts).
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { bodyText, findExisting, fromBank, istDate, nextDay, parseAlert, typeFor } from './parse.js'
+import { bankName, bodyText, findExisting, fromBank, istDate, looksLikeAlert, nextDay, parseAlert, QUERY, readFormat, typeFor } from './parse.js'
+import { canLearn, learnFormat } from './learn.ts'
 
 const APP = 'https://money-eta-topaz.vercel.app'
 const REDIRECT = APP + '/'
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/'
 const PER_RUN = 120
+const LEARN_PER_USER = 8, LEARN_PER_DAY = 40 // AI calls in 24 hours, to keep the cost small
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
 const CID = Deno.env.get('GOOGLE_CLIENT_ID')?.trim() ?? '', SECRET = Deno.env.get('GOOGLE_CLIENT_SECRET')?.trim() ?? ''
@@ -48,10 +51,56 @@ async function gmail(path: string, token: string) {
 
 async function getLink(uid: string) { return must(await db.from('mail_links').select('*').eq('user_id', uid).maybeSingle()) }
 
+type Format = { domain: string; dir: 'in' | 'out'; pattern: string }
+async function formats(domains: string[]): Promise<Format[]> {
+  return domains.length ? must(await db.from('mail_formats').select('domain, dir, pattern').eq('ok', true).in('domain', domains)) as Format[] : []
+}
+const read = (known: Format[], domain: string, text: string, ms: number) => {
+  for (const f of known) if (f.domain === domain) { const x = readFormat(f, text, ms); if (x) return x }
+  return parseAlert(text, ms)
+}
+
+async function learnsLeft(uid: string) {
+  const day = must(await db.from('mail_formats').select('user_id').gte('created_at', new Date(Date.now() - 864e5).toISOString()).limit(1000))!
+  return day.length < LEARN_PER_DAY && day.filter(r => r.user_id === uid).length < LEARN_PER_USER
+}
+
 async function status(uid: string) {
   const link = await getLink(uid)
-  const unread = link ? must(await db.from('mail_seen').select('subject, received_at').eq('user_id', uid).eq('result', 'unread').order('received_at', { ascending: false }).limit(5)) : []
-  return { allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync, unread }
+  const waiting = link ? must(await db.from('mail_seen').select('subject, received_at, domain, tries').eq('user_id', uid).eq('result', 'unread').order('received_at', { ascending: false }).limit(200))! : []
+  const next = waiting.find(r => r.domain && r.tries < 1)
+  return {
+    allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync,
+    unread: waiting.slice(0, 5).map(r => ({ subject: r.subject, received_at: r.received_at, bank: r.domain ? bankName(r.domain) : null })),
+    learn: next && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
+  }
+}
+
+async function access(link: { token_enc: string }) {
+  return (await google({ grant_type: 'refresh_token', refresh_token: await open(link.token_enc) })).access_token as string
+}
+
+// Works out one unread email's format with AI, saves it for everyone at that bank, and lets the next sync read those emails.
+async function learn(uid: string) {
+  const link = await getLink(uid)
+  if (!link || !canLearn() || !(await learnsLeft(uid))) return { learned: false, ...(await status(uid)) }
+  const rows = must(await db.from('mail_seen').select('msg_id, domain').eq('user_id', uid).eq('result', 'unread').lt('tries', 1).order('received_at', { ascending: false }).limit(20))!
+  const row = rows.find(r => r.domain)
+  if (!row) return { learned: false, ...(await status(uid)) }
+  const m = await gmail(`messages/${row.msg_id}?format=full`, await access(link))
+  const text = bodyText(m.payload), ms = Number(m.internalDate)
+  let learned = !!read(await formats([row.domain]), row.domain, text, ms) // a friend's email may have taught it already
+  if (!learned) {
+    const got = await learnFormat(text, ms)
+    must(await db.from('mail_formats').insert({ user_id: uid, domain: row.domain, ok: got.kind === 'format', dir: got.kind === 'format' ? got.dir : null, pattern: got.kind === 'format' ? got.pattern : null, note: got.kind }))
+    learned = got.kind === 'format'
+    if (!learned) must(await db.from('mail_seen').update(got.kind === 'not-payment' ? { result: 'ignored', tries: 1 } : { tries: 1 }).eq('user_id', uid).eq('msg_id', row.msg_id))
+  }
+  if (learned) {
+    must(await db.from('mail_seen').delete().eq('user_id', uid).eq('result', 'unread').eq('domain', row.domain))
+    must(await db.from('mail_links').update({ last_sync: null }).eq('user_id', uid)) // look at those emails again
+  }
+  return { learned, ...(await status(uid)) }
 }
 
 async function connect(uid: string, code: string) {
@@ -86,7 +135,7 @@ async function sync(uid: string) {
   if (!link) throw new Fail('Gmail is not connected.')
   const startedAt = new Date().toISOString()
   let token: string
-  try { token = (await google({ grant_type: 'refresh_token', refresh_token: await open(link.token_enc) })).access_token }
+  try { token = await access(link) }
   catch (e) {
     if ((e as { code?: string }).code !== 'invalid_grant') throw e
     must(await db.from('mail_links').update({ expired: true }).eq('user_id', uid))
@@ -95,7 +144,7 @@ async function sync(uid: string) {
 
   // look back 3 days before the last check so a late email is not missed
   const from = Math.max(Date.parse(link.since + 'T00:00:00+05:30'), link.last_sync ? Date.parse(link.last_sync) - 3 * 864e5 : 0)
-  const q = encodeURIComponent(`from:(kotak.com OR kotak.bank.in) {debited credited} after:${Math.floor(from / 1000)}`)
+  const q = encodeURIComponent(`${QUERY} after:${Math.floor(from / 1000)}`)
   const ids: string[] = []
   let page = ''
   do {
@@ -117,15 +166,17 @@ async function sync(uid: string) {
     const existing = must(await db.from('entries').select('id,type,amount,date,note,src').eq('user_id', uid).eq('deleted', false).gte('date', istDate(from - 7 * 864e5)).limit(1000))!
     const done = must(await db.from('mail_seen').select('entry_id').eq('user_id', uid).eq('result', 'matched').limit(1000))!
     const used = new Set<string>(done.map(r => r.entry_id))
+    const mails = msgs.map(m => { const headers = m.payload?.headers ?? []; return { m, headers, ms: Number(m.internalDate), domain: fromBank(headers) as string | null } })
+    const known = await formats([...new Set(mails.map(x => x.domain).filter(Boolean))] as string[])
     const rows = new Map<string, Record<string, unknown>>(), log = []
-    for (const m of msgs) {
-      const ms = Number(m.internalDate), headers = m.payload?.headers ?? []
-      const rec = { user_id: uid, msg_id: m.id, received_at: new Date(ms).toISOString(), result: 'ignored', entry_id: null as string | null, subject: null as string | null }
+    for (const { m, headers, ms, domain } of mails) {
+      const rec = { user_id: uid, msg_id: m.id, received_at: new Date(ms).toISOString(), result: 'ignored', entry_id: null as string | null, subject: null as string | null, domain }
       log.push(rec)
-      const genuine = fromBank(headers), x = genuine ? parseAlert(bodyText(m.payload), ms) : null
+      const text = bodyText(m.payload), x = domain ? read(known, domain, text, ms) : null
       if (!x) {
+        if (!looksLikeAlert(text)) continue // offers, OTPs, card bills
         rec.result = 'unread'
-        rec.subject = (genuine ? '' : 'Not confirmed as Kotak: ') + String(headers.find((h: { name: string }) => h.name.toLowerCase() === 'subject')?.value ?? '').replace(/\d{3,}/g, '…').slice(0, 120)
+        rec.subject = (domain ? '' : 'Not confirmed as a bank: ') + String(headers.find((h: { name: string }) => h.name.toLowerCase() === 'subject')?.value ?? '').replace(/\d{3,}/g, '…').slice(0, 120)
         continue
       }
       if (x.date < link.since) continue
@@ -151,7 +202,6 @@ Deno.serve(async req => {
     const { data: { user } } = await db.auth.getUser((req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, ''))
     if (!user) return json({ error: 'Please sign in again.' }, 401)
     const body = await req.json().catch(() => ({}))
-    if (!must(await db.from('mail_access').select('user_id').eq('user_id', user.id).maybeSingle())) return json({ allowed: false })
     if (body.action === 'status') return json(await status(user.id))
     if (body.action === 'disconnect') return json(await disconnect(user.id))
     if (!CID || !SECRET) throw new Fail('The Google keys are not saved in Supabase yet.')
@@ -161,6 +211,7 @@ Deno.serve(async req => {
     }
     if (body.action === 'connect') return json(await connect(user.id, String(body.code ?? '')))
     if (body.action === 'sync') return json(await sync(user.id))
+    if (body.action === 'learn') return json(await learn(user.id))
     return json({ error: 'Bad request' }, 400)
   } catch (e) {
     if (e instanceof Fail) return json({ error: e.message }, 422)

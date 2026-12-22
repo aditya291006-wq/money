@@ -1,7 +1,7 @@
 // Run: node --test tests/*.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bodyText, findExisting, fromBank, parseAlert, typeFor } from '../supabase/functions/bank-mail/parse.js'
+import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, looksLikeAlert, parseAlert, readFormat, typeFor } from '../supabase/functions/bank-mail/parse.js'
 
 const at = Date.parse('2026-12-21T14:35:00Z') // 8:05 PM IST
 const UPI = 'Dear Customer, Rs.29.00 has been successfully debited from your Kotak Bank Account ending XXXX on 21-12-26 to Example Services India Pvt Ltd under UPI Reference Number (RRN) 635500000001. Need assistance? Phone Banking: Call us'
@@ -44,6 +44,10 @@ test('only genuine bank senders', () => {
   assert.ok(fromBank(h('Kotak Bank <alerts@kotak.bank.in>', ok)))
   assert.ok(fromBank(h('BankAlerts@kotak.com', ok)))
   assert.ok(!fromBank(h('Kotak Bank <alerts@kotak.com.evil.example>', ok)))
+  assert.equal(fromBank(h('HDFC Bank <alerts@hdfcbank.bank.in>', ok)), 'hdfcbank.bank.in')
+  assert.equal(bankName('hdfcbank.bank.in'), 'HDFC Bank')
+  assert.equal(fromBank(h('x <a@fakebank.in>', ok)), null)
+  assert.equal(fromBank(h('x <a@hdfcbank.bank.in.evil.example>', ok)), null)
   assert.ok(!fromBank(h('Kotak <alerts@fakekotak.com>', ok)))
   assert.ok(!fromBank(h('"x@kotak.com" <a@evil.example>', ok)))
   assert.ok(!fromBank(h('Kotak Bank <alerts@kotak.com>', 'mx.google.com; dmarc=fail')))
@@ -58,4 +62,45 @@ test('two equal payments, one already typed: only one matches', () => {
   const x = parseAlert(UPI, at), used = new Set(), es = [{ id: 'a', type: 'household', amount: 29, date: '2026-12-21', note: '' }, { id: 'b', type: 'received', amount: 29, date: '2026-12-21', note: '' }]
   const hit = findExisting(x, es, used); assert.equal(hit.id, 'a'); used.add('a')
   assert.equal(findExisting(x, es, used), null)
+})
+
+// Wordings of other banks, written from public descriptions, not from real emails.
+const OTHERS = [
+  ['HDFC UPI', 'Rs.150.00 has been debited from account 1234 to VPA shop@okaxis SHOP NAME on 21-12-26. Your UPI transaction reference number is 635500000011. If you did not authorize this', 'out', 150, 'SHOP NAME', '635500000011'],
+  ['HDFC UPI, newer', 'Greetings from HDFC Bank! Rs.26.00 is debited from your account ending 1234 towards VPA q123@ybl (TEA STALL) on 21-12-26. UPI transaction reference no.: 635500000012. If you did not', 'out', 26, 'TEA STALL', '635500000012'],
+  ['HDFC credit', 'Rs. 500.00 is successfully credited to your account **1234 by VPA abc@ybl A FRIEND on 21-12-26. Your UPI transaction reference number is 635500000013.', 'in', 500, 'A FRIEND', '635500000013'],
+  ['HDFC credit, newer', 'Rs.500.00 has been successfully credited to your HDFC Bank account ending in 1234. Date: 21-12-26 Sender: A FRIEND (VPA: abc@ybl) UPI Reference No.: 635500000014', 'in', 500, 'A FRIEND', '635500000014'],
+  ['HDFC debit card', 'Thank you for using your HDFC Bank Debit Card ending 1234 for Rs 499.00 at BIG BAZAAR on 21-12-2026 14:00:00. Not you?', 'out', 499, 'BIG BAZAAR', null],
+  ['ICICI debit', 'Your ICICI Bank Account XX123 has been debited with INR 500.00 on Dec 21, 2026. Info: UPI-635500000015-SWIGGY. The Available Balance in your Account is INR 1,000.00.', 'out', 500, 'SWIGGY', '635500000015'],
+  ['ICICI credit', 'Your ICICI Bank Account XX123 has been credited with INR 40,000.00 on Dec 21, 2026. Info: NEFT-ABCD0001-EMPLOYER LTD. The Available Balance', 'in', 40000, 'EMPLOYER LTD', null],
+  ['Axis table', 'Amount Debited: INR 100.00 Account Number: XX1234 Date & Time: 21-12-26, 14:45:19 IST Transaction Info: UPI/P2M/635500000016/SWIGGY LTD If this transaction was not initiated by you', 'out', 100, 'SWIGGY LTD', '635500000016'],
+  ['SBI debit', 'Your A/C XXXXX1234 has a debit by transfer of Rs 500.00 on 21/12/26. Avl Bal Rs 1,000.00.', 'out', 500, '', null],
+  ['SBI credit', 'Your A/C XXXXXXX1234 has credit for UPI/CR/635500000017/A FRIEND of Rs 250.00 on 21/12/26', 'in', 250, 'A FRIEND', '635500000017'],
+  ['IDFC First', 'Your A/C XXXXX1234 has been debited by INR 100.00 on 21/12/2026 14:00. New balance is INR 900.00', 'out', 100, '', null],
+  ['ATM', 'Rs.2,000.00 has been withdrawn from your account XX1234 at SBI ATM PUNE on 21-12-2026.', 'out', 2000, 'SBI ATM PUNE', null],
+]
+for (const [name, text, dir, amount, who, rrn] of OTHERS) test('other banks: ' + name, () => assert.deepEqual(parseAlert('Dear Customer, ' + text, at), { dir, amount, who, date: '2026-12-21', rrn }))
+test('adverts are not payments', () => {
+  for (const t of ['Loan offer Rs 5000 credited fast', 'Get Rs.500 credited to your account when you open an FD', 'Rs.500 cashback is credited to your account once you spend Rs.5,000', 'Loans up to Rs 5,00,000 is credited to your account in minutes', 'Rs.100 is credited for every friend']) assert.equal(parseAlert(t, at), null, t)
+})
+test('other banks: not a bank account payment', () => {
+  for (const t of ['Rs.900 has been debited from your HDFC Bank Credit Card ending 1234 towards AMAZON on 21 Dec, 2026', 'Rs.50.00 has not been debited', 'Your UPI txn of Rs.50.00 has failed. Rs.50.00 debited will be returned']) assert.equal(parseAlert(t, at), null)
+  assert.ok(!looksLikeAlert('Pre-approved loan offer! Rs 5,00,000 credited in minutes'))
+  assert.ok(looksLikeAlert('Sum of Rs 50 moved, debit no 4'))
+})
+
+const odd = (a, w, d, r) => `Hello Rahul, Txn: Sum of Rs ${a} moved out as debit from no XX98765432 in favour of ${w} dated ${d} ref ${r}. Balance Rs 9,000.00`
+test('learning: a format learned from one email reads the next one', () => {
+  const first = disguise(odd('1,250.50', 'MEERA STORES', '21-12-2026', '635500000099'))
+  assert.ok(!first.includes('98765432') && !first.includes('635500000099') && first.includes('1,250.50') && first.includes('21-12-2026'))
+  const pattern = buildFormat(first, { amount: '1,250.50', phrase: 'moved out as debit', who: 'MEERA STORES', date: '21-12-2026', ref: first.match(/ref (\d+)/)[1] })
+  assert.ok(!/Rahul|MEERA/.test(pattern))
+  assert.deepEqual(readFormat({ dir: 'out', pattern }, odd('80', 'OTHER PERSON', '20-12-2026', '635400000011'), at), { dir: 'out', amount: 80, who: 'OTHER PERSON', date: '2026-12-20', rrn: '635400000011' })
+  assert.equal(readFormat({ dir: 'out', pattern }, 'Your balance is Rs 9,000.00', at), null)
+})
+test('learning: made-up pieces are refused', () => {
+  const t = odd('10', 'A B', '21-12-2026', '635500000099')
+  assert.equal(buildFormat(t, { amount: '99', phrase: 'moved out as debit' }), null)
+  assert.equal(buildFormat(t, { amount: '10', phrase: 'has been debited' }), null)
+  assert.equal(buildFormat(t, { amount: '10', phrase: 'moved out as debit', who: 'NOT THERE' }), null)
 })

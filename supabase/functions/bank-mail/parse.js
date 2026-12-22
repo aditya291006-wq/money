@@ -1,5 +1,18 @@
-// Turns one Kotak alert email into a transaction. Pure functions, shared by the edge function and the tests.
-const BANK = /@(?:[a-z0-9-]+\.)*(?:kotak\.com|kotak\.bank\.in)$/i
+// Turns one bank alert email into a transaction. Pure functions, shared by the edge function and the tests.
+
+// Only RBI-regulated banks can hold a .bank.in address, so all of those are trusted. The rest are banks' older addresses.
+const BANKS = {
+  'kotak.com': 'Kotak', 'hdfcbank.net': 'HDFC Bank', 'hdfcbank.com': 'HDFC Bank', 'icicibank.com': 'ICICI Bank', 'axisbank.com': 'Axis Bank',
+  'sbi.co.in': 'SBI', 'yesbank.in': 'Yes Bank', 'idfcfirstbank.com': 'IDFC First', 'indusind.com': 'IndusInd Bank', 'federalbank.co.in': 'Federal Bank',
+  'pnb.co.in': 'PNB', 'bankofbaroda.com': 'Bank of Baroda', 'bankofbaroda.co.in': 'Bank of Baroda', 'canarabank.com': 'Canara Bank',
+  'unionbankofindia.com': 'Union Bank', 'unionbankofindia.bank': 'Union Bank', 'idbi.co.in': 'IDBI Bank', 'aubank.in': 'AU Bank',
+  'rblbank.com': 'RBL Bank', 'bandhanbank.com': 'Bandhan Bank', 'bankofindia.co.in': 'Bank of India', 'indianbank.co.in': 'Indian Bank',
+  'dbs.com': 'DBS', 'sc.com': 'Standard Chartered', 'hsbc.co.in': 'HSBC',
+}
+const BANK_IN = ['kotak', 'hdfcbank', 'icici', 'axis', 'sbi', 'yes', 'idfcfirst', 'indusind', 'federal', 'pnb', 'bankofbaroda', 'canarabank', 'unionbankofindia', 'idbi', 'au', 'rbl', 'bandhan', 'bankofindia', 'indianbank']
+// Gmail search for likely alerts. parseAlert and fromBank make the real decision.
+export const QUERY = `from:(bank.in OR ${BANK_IN.map(b => b + '.bank.in').join(' OR ')} OR ${Object.keys(BANKS).join(' OR ')}) {debited credited withdrawn deducted deposited "has a debit" "has a credit" "debit card"}`
+
 const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }
 const pad = n => String(n).padStart(2, '0')
 
@@ -30,50 +43,151 @@ export function bodyText(payload) {
   return /debited|credited/i.test(plain) ? plain : htmlToText(found['text/html']) || plain
 }
 
-// Only trust mail that really came from the bank: right domain, and Gmail's own DMARC check passed.
+// The bank's domain when the mail really came from a bank (Gmail's own DMARC check passed), otherwise null.
 export function fromBank(headers) {
   const get = n => (headers.find(h => h.name.toLowerCase() === n) || {}).value || ''
-  const from = get('from'), m = from.match(/<([^<>]+)>\s*$/), addr = (m ? m[1] : from).trim()
+  const from = get('from'), m = from.match(/<([^<>]+)>\s*$/), addr = (m ? m[1] : from).trim().toLowerCase()
   const auth = get('authentication-results')
-  return BANK.test(addr) && /^\s*mx\.google\.com\s*;/i.test(auth) && /\bdmarc=pass\b/i.test(auth)
+  if (!/^[^\s@]+@[a-z0-9.-]+$/.test(addr) || !/^\s*mx\.google\.com\s*;/i.test(auth) || !/\bdmarc=pass\b/i.test(auth)) return null
+  const host = addr.split('@')[1], own = host.match(/(?:^|\.)([a-z0-9-]+\.bank\.in)$/)
+  if (own) return own[1]
+  return Object.keys(BANKS).find(d => host === d || host.endsWith('.' + d)) || null
+}
+export function bankName(domain) {
+  if (BANKS[domain]) return BANKS[domain]
+  const n = domain.split('.')[0]
+  const old = Object.keys(BANKS).find(d => d.startsWith(n))
+  return old ? BANKS[old] : n.length <= 4 ? n.toUpperCase() : n[0].toUpperCase() + n.slice(1)
 }
 
 function findDate(text, ms) {
-  const mail = istDate(ms)
-  const m = text.match(/\bon\s+(\d{1,2})[-\/. ](\d{1,2}|[a-z]{3})[a-z]*[-\/., ]+(\d{4}|\d{2})\b/i)
-  if (!m) return mail
-  const mo = MON[m[2].toLowerCase()] || +m[2], y = m[3].length === 2 ? 2000 + +m[3] : +m[3]
-  const k = `${y}-${pad(mo)}-${pad(+m[1])}`, t = Date.parse(k + 'T00:00:00Z')
+  const mail = istDate(ms), sep = '[-\\/. ,]+', mon = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
+  let y, mo, d, m
+  if ((m = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/))) [, y, mo, d] = m
+  else if ((m = text.match(new RegExp('\\b(\\d{1,2})' + sep + mon + sep + '(\\d{4}|\\d{2})\\b', 'i')))) { d = m[1]; mo = MON[m[2].toLowerCase()]; y = m[3] }
+  else if ((m = text.match(new RegExp('\\b' + mon + sep + '(\\d{1,2})' + sep + '(\\d{4})\\b', 'i')))) { mo = MON[m[1].toLowerCase()]; d = m[2]; y = m[3] }
+  else if ((m = text.match(/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})\b/))) [, d, mo, y] = m
+  else return mail
+  const k = `${+y < 100 ? 2000 + +y : +y}-${pad(+mo)}-${pad(+d)}`, t = Date.parse(k + 'T00:00:00Z')
   // a date far from when the email arrived was misread, so use the arrival date
   return isNaN(t) || Math.abs(t - Date.parse(mail + 'T00:00:00Z')) > 5 * 864e5 ? mail : k
 }
 
 const clean = s => s.replace(/\b[x*]*\d{9,}\b(?!@)/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '').slice(0, 80)
-const STOP = '\\s+(?:(?:under|via|through|towards|using|on\\s+\\d|UPI\\s+Ref|with\\s+(?:UPI|Ref)|Ref)\\b|\\()'
+const STOP = '\\s+(?:(?:under|via|through|using|on\\s+(?:\\d+|[a-z]{3}\\s+\\d+)|at\\s+\\d+|UPI\\s+(?:Ref|transaction)|with\\s+(?:UPI|Ref)|Ref|Info|Available|Avl)\\b|\\()'
+export const AMOUNT = '([\\d,]+(?:\\.\\d{1,2})?)'
+const CUR = '(?:Rs\\.?|INR\\.?|₹)\\s*', AMT = CUR + AMOUNT
+const ACC = '(?:account|a/c|acct|ac)\\b'
+const OUT = 'debited|deducted|withdrawn', IN = 'credited|deposited'
+const DONE = `(?:has been|have been|is|was|has)\\s+(?:successfully\\s+)?(${OUT}|${IN})\\b`
+const isIn = v => /^(credit|deposit)/i.test(v)
+// Each reads one common way Indian banks word a finished transaction.
+const SHAPES = [
+  [new RegExp(AMT + '\\s*(?:/-)?\\s+' + DONE, 'i'), 1, m => isIn(m[2])],
+  [new RegExp(ACC + '.{0,60}?\\s' + DONE + '\\s+(?:(?:with|by|for|of)\\s+)?(?:an? (?:amount|sum) of\\s+)?' + AMT, 'i'), 2, m => isIn(m[1])],
+  [new RegExp(`amount\\s+(${OUT}|${IN})\\s*:?\\s*` + AMT, 'i'), 2, m => isIn(m[1])],
+  [new RegExp(ACC + '.{0,40}?\\shas\\s+(?:a\\s+)?(debit|credit)\\b.{0,60}?\\s(?:of|for)\\s+' + AMT, 'i'), 2, m => isIn(m[1])],
+  [new RegExp('using your\\b.{0,40}?debit card\\b.{0,30}?\\sfor\\s+' + AMT, 'i'), 1, () => false],
+]
+const NOT_DONE = /\b(?:will be|shall be|to be|declined|failed|unsuccessful|(?:not|n't)(?: been| be)?|if|requested|due)\s*(?:successfully\s*)?$|\b(?:declined|failed|unsuccessful)\b/i
+
+function nameFrom(rest, isCredit, sentence) {
+  // UPI address, often with the person's name after it: "VPA abc@bank NAME on ..." or "VPA abc@bank (NAME)"
+  const sender = rest.match(/\bSender\s*:\s*(.{2,60}?)\s*\(VPA/i)
+  if (sender) return clean(sender[1])
+  const vpa = rest.match(/\bVPA\s*:?\s*([^\s@()]+@[a-z0-9.]+[a-z0-9])\s*(?:\(([^)]{2,60})\)|(.{2,60}?)(?=\s+on\s|\.\s|\.?$))?/i)
+  if (vpa) return clean(vpa[2] || (/^on\s/i.test(vpa[3] || '') ? '' : vpa[3]) || '') || vpa[1]
+  // "Info: UPI/P2M/522012345678/SHOP NAME/..."
+  const info = sentence.match(/(?:^|[\s:])((?:UPI|IMPS|NEFT|RTGS|POS|ATM|ACH|NACH|BIL)[\/\-*:].{3,100}?)(?=\.\s|\.?$|\s+(?:of|on|If|Available|Avl|The|Please|Need)\b)/i)
+  if (info) {
+    const part = info[1].split(/[\/*:]|-(?=\d|\D{3})/).map(x => x.trim()).find(x => x.length > 2 && !/\d{4}|^(?:UPI|IMPS|NEFT|RTGS|POS|ATM|ACH|NACH|BIL|P2[AMP]|DR|CR)$/i.test(x) && /[a-z]{2}/i.test(x))
+    if (part) return clean(part)
+  }
+  const start = '\\b' + (isCredit ? '(?:from|by)' : '(?:to|towards|at)') + '\\s+(?!your\\b|UPI\\b|(?:NEFT|IMPS|RTGS|cash|transfer)\\b|\\d)'
+  // names can hold dots ("Pvt. Ltd."), so a full stop only ends the name when no "under / via / on" follows it
+  const w = rest.match(new RegExp(start + '(.{1,80}?)' + STOP, 'i')) || rest.match(new RegExp(start + '(.{1,80}?)(?:\\.\\s|\\.?$)', 'i'))
+  return w ? clean(w[1]) : ''
+}
+const TAIL = /Need assistance|Dear (?:Customer|Sir)|If (?:you|this|not)\b|In case|Not you|Not done by|Warm regards|Regards|Call us/i
 
 // Returns {dir, amount, who, date, rrn}, or null when this is not a completed bank account payment or credit.
 export function parseAlert(text, ms) {
   const t = text.replace(/\s+/g, ' ')
-  const AMT = '(?:Rs\\.?|INR|₹)\\s*([\\d,]+(?:\\.\\d{1,2})?)'
-  const DONE = '(?:has been|have been|is|was)\\s+(?:successfully\\s+)?(debited|credited)'
-  let m = t.match(new RegExp(AMT + '\\s*(?:/-)?\\s+' + DONE, 'i')), amount, verb
-  if (m) { amount = m[1]; verb = m[2] }
-  else {
-    m = t.match(new RegExp('account\\b[^.]{0,60}?\\s' + DONE + '\\s+(?:with|by|for)\\s+' + AMT, 'i'))
-    if (!m) return null
-    verb = m[1]; amount = m[2]
+  let best = null
+  for (const [re, at, credit] of SHAPES) {
+    const m = t.match(re)
+    if (!m || (best && best.m.index <= m.index)) continue
+    if (NOT_DONE.test(t.slice(Math.max(0, m.index - 40), m.index).trimEnd()) || /\b(?:not|will|shall)\b/i.test(m[0])) continue
+    best = { m, amount: m[at], credit: credit(m) }
   }
-  const at = m.index, sentence = t.slice(at, at + 400).split(/Need assistance|Dear Customer|If (?:you|this)|In case|Not you/i)[0]
-  if (/credit card/i.test(sentence)) return null
-  amount = Math.round(parseFloat(amount.replace(/,/g, '')) * 100) / 100
+  if (!best) return null
+  const { m, credit } = best
+  const sentence = t.slice(m.index, m.index + m[0].length) + t.slice(m.index + m[0].length, m.index + 420).split(TAIL)[0]
+  if (/credit card|\b(?:declined|failed|unsuccessful)\b/i.test(sentence)) return null
+  // adverts also say money "is credited": a real alert names the account or card, and sets no conditions
+  if (!new RegExp(ACC + '|debit card', 'i').test(t.slice(Math.max(0, m.index - 120), m.index) + sentence)) return null
+  if (/\b(?:when|once|after) you\b|\beligible\b|\bT&C|\bterms and conditions|\boffer\b|\bloans?\b|\bup ?to\s+(?:Rs|INR|₹)/i.test(t.slice(Math.max(0, m.index - 60), m.index).trimEnd() + ' ' + sentence)) return null
+  const amount = toAmount(best.amount)
   if (!(amount > 0)) return null
-  const dir = verb.toLowerCase() === 'credited' ? 'in' : 'out'
   const rest = sentence.slice(m[0].length)
-  const start = '\\b' + (dir === 'in' ? '(?:from|by)' : 'to') + '\\s+(?!your\\b)'
-  // names can hold dots ("Pvt. Ltd."), so a full stop only ends the name when no "under / via / on" follows it
-  const w = rest.match(new RegExp(start + '(.{1,80}?)' + STOP, 'i')) || rest.match(new RegExp(start + '(.+?)(?:\\.\\s|\\.?$)', 'i'))
-  const r = sentence.match(/(?:RRN|UPI|UTR|Ref(?:erence)?)[^\d]{0,30}(\d{12})\b/i)
-  return { dir, amount, who: w ? clean(w[1]) : '', date: findDate(sentence, ms), rrn: r ? r[1] : null }
+  const r = sentence.match(/(?:RRN|UPI|UTR|Ref(?:erence)?|IMPS)[^\d]{0,30}(\d{12})\b/i) || sentence.match(/\/(\d{12})\//)
+  return { dir: credit ? 'in' : 'out', amount, who: nameFrom(rest, credit, sentence), date: findDate(rest, ms), rrn: r ? r[1] : null }
+}
+const toAmount = s => Math.round(parseFloat(s.replace(/,/g, '')) * 100) / 100
+
+// Is an email we could not read still worth learning? Offers, OTPs, card bills and upcoming payments are not.
+export function looksLikeAlert(text) {
+  const t = text.replace(/\s+/g, ' ')
+  return new RegExp(AMT, 'i').test(t) && /\b(debited|credited|withdrawn|deducted|deposited|debit|credit) ?/i.test(t) &&
+    !/\b(?:OTP|one[- ]time password|will be (?:debited|credited|deducted)|pre-?approved|offer|cashback|statement|declined|failed|credit card|loan|voucher)\b/i.test(t)
+}
+
+// ---- learned formats: the email's own words, with the changing parts left open ----
+const lit = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[Xx*\\]*\d[\dXx*]*/g, '[\\dXx*]+').replace(/\s+/g, '\\s+')
+const HOLE = { amount: '(?<amount>[\\d,]+(?:\\.\\d{1,2})?)', who: '(?<who>.{1,80}?)', date: '(?<date>.{5,30}?)', ref: '(?<ref>[A-Za-z0-9]{6,24})' }
+
+// parts: exact pieces copied from text: {amount, phrase, who, date, ref}. phrase is the wording that says money moved, and
+// always stays in the pattern so a balance or a limit is never taken for a payment. Null when a piece is not in the text.
+export function buildFormat(text, parts) {
+  const t = text.replace(/\s+/g, ' ')
+  const am = t.match(new RegExp(CUR + '(' + lit0(parts.amount || '') + ')(?![\\d,]|\\.\\d)', 'i'))
+  if (!parts.amount || !am) return null
+  const at = am.index + am[0].length - am[1].length
+  const near = (v, i = -1) => { for (let j = t.indexOf(v); j >= 0; j = t.indexOf(v, j + 1)) if (i < 0 || Math.abs(j - at) < Math.abs(i - at)) i = j; return i }
+  const spots = [{ k: 'amount', i: at, n: am[1].length }]
+  for (const k of ['who', 'date', 'ref']) {
+    const v = (parts[k] || '').replace(/\s+/g, ' ').trim()
+    if (!v) continue
+    const i = near(v) // the copy nearest to the amount
+    if (i < 0) return null
+    if (Math.abs(i - at) > 400) continue
+    spots.push({ k, i, n: v.length })
+  }
+  const phrase = (parts.phrase || '').replace(/\s+/g, ' ').trim(), ph = phrase.length > 4 ? near(phrase) : -1
+  if (ph < 0 || Math.abs(ph - at) > 200) return null
+  spots.sort((a, b) => a.i - b.i)
+  for (let i = 1; i < spots.length; i++) if (spots[i].i < spots[i - 1].i + spots[i - 1].n) return null
+  const first = spots[0], last = spots[spots.length - 1], end = Math.max(last.i + last.n, ph + phrase.length)
+  let from = Math.max(0, Math.min(first.i - 12, ph)); while (from > 0 && t[from - 1] !== ' ') from--
+  let to = Math.min(t.length, end + 12); while (to < t.length && t[to] !== ' ') to++
+  let p = lit(t.slice(from, first.i)), pos = first.i
+  for (const s of spots) { p += lit(t.slice(pos, s.i)) + HOLE[s.k]; pos = s.i + s.n }
+  return p + (to > pos ? lit(t.slice(pos, to)) : '$')
+}
+const lit0 = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+export function readFormat(f, text, ms) {
+  const m = text.replace(/\s+/g, ' ').match(new RegExp(f.pattern, 'i'))
+  if (!m) return null
+  const g = m.groups, amount = toAmount(g.amount)
+  if (!(amount > 0)) return null
+  return { dir: f.dir, amount, who: clean(g.who || ''), date: findDate(g.date || '', ms), rrn: /^\d{12}$/.test(g.ref || '') ? g.ref : null }
+}
+
+// Swaps long numbers (accounts, references, phones) for made-up ones of the same length before an email is shown to the AI.
+export function disguise(text, digit = () => Math.floor(Math.random() * 10)) {
+  return text.replace(/\s+/g, ' ').replace(/https?:\/\/\S+/g, '[link]')
+    .replace(new RegExp(`(${CUR}[\\d,]+(?:\\.\\d+)?)|\\d{4,}`, 'gi'), (all, money) => money || /^20[2-9]\d$/.test(all) ? all : all.replace(/\d/g, digit))
 }
 
 export function typeFor(x) {
