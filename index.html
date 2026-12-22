@@ -60,6 +60,27 @@ button,input{font:inherit;color:inherit}
 </style>
 </head>
 <body>
+<div id="welcome" aria-live="polite"><div class="wc"><img src="icons/icon-192.png" alt="" width="88" height="88"><small id="wcHi">Welcome back</small><b id="wcName"></b><span id="wcSub"></span></div></div>
+<style>
+#welcome{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 38%,#1fd39a 0%,#0f8f6a 38%,#0a4f6e 75%,#082c44 100%);color:#f2fffa;transition:opacity .9s ease;pointer-events:none}
+#welcome.show{display:flex}#welcome.fade{opacity:0}
+#welcome .wc{text-align:center;animation:wcIn .7s cubic-bezier(.2,.8,.2,1) both}
+#welcome img{border-radius:24px;box-shadow:0 14px 40px rgba(0,0,0,.35);animation:wcPop 1.2s ease both}
+#welcome small{display:block;margin-top:22px;font:600 17px -apple-system,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+#welcome b{display:block;font:700 44px/1.1 Georgia,"Times New Roman",serif;margin-top:6px;text-shadow:0 4px 20px rgba(0,0,0,.25)}
+#welcome span{display:block;margin-top:10px;font-size:15px;opacity:.8}
+@keyframes wcIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes wcPop{0%{transform:scale(.6) rotate(-20deg)}60%{transform:scale(1.08) rotate(4deg)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){#welcome .wc,#welcome img{animation:none}}
+</style>
+<script>
+window.showWelcome=function(name,first){var w=document.getElementById('welcome');if(!w||!name)return;
+  var h=new Date().getHours();document.getElementById('wcHi').textContent=first?'Welcome':(h<12?'Good morning':h<17?'Good afternoon':'Good evening');
+  document.getElementById('wcName').textContent=name+' 👋';document.getElementById('wcSub').textContent=first?'Glad to have you here':'Welcome back';
+  w.classList.remove('fade');w.classList.add('show');clearTimeout(w._t1);clearTimeout(w._t2);
+  w._t1=setTimeout(function(){w.classList.add('fade')},1300);w._t2=setTimeout(function(){w.classList.remove('show','fade')},2250)};
+(function(){try{if(/\.vercel\.app$/.test(location.hostname)){var n=localStorage.getItem('mt-lastname');if(n){window._welcomed=Date.now();showWelcome(JSON.parse(n))}}}catch(e){}})();
+</script>
 <style>
 .wrap{max-width:480px;margin:0 auto;padding:16px 16px 90px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px}
@@ -1096,7 +1117,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
   const hello=t=>{const h=$('hello');h.textContent=t;h.classList.add('on');setTimeout(()=>h.classList.remove('on'),3200)}
   const nameKey=()=>'mt-name-'+uid
   let greetedAt=0
-  const greet=()=>{const n=LS.get(nameKey(),null);if(n&&Date.now()-greetedAt>30*60e3){greetedAt=Date.now();hello('Welcome back, '+n+' 👋')}}
+  const greet=()=>{const n=LS.get(nameKey(),null);if(n)LS.set('mt-lastname',n);if(window._welcomed){greetedAt=window._welcomed;window._welcomed=0}if(n&&Date.now()-greetedAt>30*60e3){greetedAt=Date.now();window.showWelcome(n)}}
   function askName(pre){$('nameIn').value=pre||'';$('nameSave').disabled=!$('nameIn').value.trim();$('nameErr').textContent='';$('nameBox').style.display='flex';setTimeout(()=>$('nameIn').focus(),50)}
   $('nameIn').addEventListener('input',()=>{$('nameSave').disabled=!$('nameIn').value.trim()})
   $('nameIn').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('nameSave').disabled)$('nameSave').click()})
@@ -1104,7 +1125,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     $('nameSave').disabled=true
     const {error}=await sb.from('user_settings').upsert({user_id:uid,display_name:n,updated_at:new Date().toISOString()})
     if(error){$('nameErr').textContent='Couldn’t save: '+error.message;$('nameSave').disabled=false;return}
-    LS.set(nameKey(),n);$('nameBox').style.display='none';greetedAt=0;hello('Welcome, '+n+' 👋');greetedAt=Date.now()}
+    LS.set(nameKey(),n);LS.set('mt-lastname',n);$('nameBox').style.display='none';window.showWelcome(n,true);greetedAt=Date.now()}
   async function loadName(session){
     if(navigator.onLine){try{const {data}=await sb.from('user_settings').select('display_name').maybeSingle();if(data&&data.display_name)LS.set(nameKey(),data.display_name);else if(!LS.get(nameKey(),null)){const full=(session.user.user_metadata&&(session.user.user_metadata.full_name||session.user.user_metadata.name))||'';askName(full.split(' ')[0]);return}}catch(e){}}
     greet()
@@ -1139,7 +1160,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     }
     const {data:{session}}=await sb.auth.getSession()
     show(!session);if(session)start(session)
-    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-cats-dirty');catsDirty=false}})
+    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-lastname');LS.del('mt-cats-dirty');catsDirty=false}})
     $('gbtn').onclick=async()=>{err.textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)err.textContent=error.message}
     addEventListener('online',()=>{flush().then(pull)})
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid){flush().then(pull);greet()}})
