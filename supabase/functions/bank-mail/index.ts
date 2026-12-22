@@ -1,0 +1,170 @@
+// Reads Kotak transaction alerts from the signed-in user's Gmail and adds them to their entries.
+// Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same Google client the app's sign-in uses).
+import { createClient } from 'npm:@supabase/supabase-js@2'
+import { bodyText, findExisting, fromBank, istDate, nextDay, parseAlert, typeFor } from './parse.js'
+
+const APP = 'https://money-eta-topaz.vercel.app'
+const REDIRECT = APP + '/'
+const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
+const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/'
+const PER_RUN = 120
+
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
+const CID = Deno.env.get('GOOGLE_CLIENT_ID')?.trim() ?? '', SECRET = Deno.env.get('GOOGLE_CLIENT_SECRET')?.trim() ?? ''
+
+const cors = { 'Access-Control-Allow-Origin': APP, 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Vary': 'Origin' }
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+class Fail extends Error {}
+const must = <T>(r: { data: T; error: unknown }): T => { if (r.error) throw r.error; return r.data }
+
+// ---- the Gmail token is encrypted before it is stored ----
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)), unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
+const key = async () => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode('bank-mail:' + SECRET)), 'AES-GCM', false, ['encrypt', 'decrypt'])
+async function seal(s: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  return b64(iv) + '.' + b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(), new TextEncoder().encode(s))))
+}
+async function open(s: string) {
+  const [iv, data] = s.split('.').map(unb64)
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await key(), data))
+}
+
+async function google(params: Record<string, string>) {
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: CID, client_secret: SECRET, ...params }) })
+  const j = await r.json()
+  if (!r.ok) throw Object.assign(new Error('google token: ' + j.error), { code: j.error })
+  return j
+}
+async function gmail(path: string, token: string) {
+  const r = await fetch(GMAIL + path, { headers: { Authorization: 'Bearer ' + token } })
+  const j = await r.json()
+  if (!r.ok) {
+    console.error('gmail', r.status, j.error?.status)
+    if (r.status === 403 && /has not been used|disabled/i.test(j.error?.message ?? '')) throw new Fail('The Gmail API is not switched on in Google Cloud yet.')
+    throw new Fail('Gmail did not answer properly. Try again in a minute.')
+  }
+  return j
+}
+
+async function getLink(uid: string) { return must(await db.from('mail_links').select('*').eq('user_id', uid).maybeSingle()) }
+
+async function status(uid: string) {
+  const link = await getLink(uid)
+  const unread = link ? must(await db.from('mail_seen').select('subject, received_at').eq('user_id', uid).eq('result', 'unread').order('received_at', { ascending: false }).limit(5)) : []
+  return { allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync, unread }
+}
+
+async function connect(uid: string, code: string) {
+  let tok
+  try { tok = await google({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT }) }
+  catch (e) { console.error(String(e)); throw new Fail('Google did not accept the connection. Please tap Connect again.') }
+  if (!String(tok.scope).split(' ').includes(SCOPE) || !tok.refresh_token) throw new Fail('Gmail permission was not given. Connect again and allow reading email.')
+  const { emailAddress } = await gmail('profile', tok.access_token)
+  // begin the day after the last imported statement, otherwise at the start of this month
+  const old = await getLink(uid), today = istDate(Date.now())
+  const last = must(await db.from('entries').select('date').eq('user_id', uid).eq('src', 'stmt').eq('deleted', false).order('date', { ascending: false }).limit(1))
+  const earliest = istDate(Date.now() - 60 * 864e5)
+  let since = last.length ? nextDay(last[0].date) : today.slice(0, 8) + '01'
+  if (since < earliest) since = earliest
+  if (since > today) since = today
+  if (old?.email === emailAddress) since = old.since
+  must(await db.from('mail_links').upsert({ user_id: uid, email: emailAddress, token_enc: await seal(tok.refresh_token), since, expired: false, last_sync: old?.email === emailAddress ? old.last_sync : null }))
+  return status(uid)
+}
+
+async function disconnect(uid: string) {
+  const link = await getLink(uid)
+  if (link) {
+    try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token: await open(link.token_enc) }) }) } catch (e) { console.error('revoke', String(e)) }
+    must(await db.from('mail_links').delete().eq('user_id', uid))
+  }
+  return status(uid)
+}
+
+async function sync(uid: string) {
+  const link = await getLink(uid)
+  if (!link) throw new Fail('Gmail is not connected.')
+  const startedAt = new Date().toISOString()
+  let token: string
+  try { token = (await google({ grant_type: 'refresh_token', refresh_token: await open(link.token_enc) })).access_token }
+  catch (e) {
+    if ((e as { code?: string }).code !== 'invalid_grant') throw e
+    must(await db.from('mail_links').update({ expired: true }).eq('user_id', uid))
+    return { added: [], ...(await status(uid)) }
+  }
+
+  // look back 3 days before the last check so a late email is not missed
+  const from = Math.max(Date.parse(link.since + 'T00:00:00+05:30'), link.last_sync ? Date.parse(link.last_sync) - 3 * 864e5 : 0)
+  const q = encodeURIComponent(`from:(kotak.com OR kotak.bank.in) {debited credited} after:${Math.floor(from / 1000)}`)
+  const ids: string[] = []
+  let page = ''
+  do {
+    const j = await gmail(`messages?maxResults=500&q=${q}${page ? '&pageToken=' + page : ''}`, token)
+    for (const m of j.messages ?? []) ids.push(m.id)
+    page = j.nextPageToken ?? ''
+  } while (page)
+
+  const seen = new Set<string>()
+  for (let i = 0; i < ids.length; i += 100) must(await db.from('mail_seen').select('msg_id').eq('user_id', uid).in('msg_id', ids.slice(i, i + 100)))!.forEach(r => seen.add(r.msg_id))
+  const fresh = ids.filter(i => !seen.has(i)).reverse(), batch = fresh.slice(0, PER_RUN)
+
+  const msgs = []
+  for (let i = 0; i < batch.length; i += 10) msgs.push(...await Promise.all(batch.slice(i, i + 10).map(id => gmail(`messages/${id}?format=full`, token))))
+  msgs.sort((a, b) => Number(a.internalDate) - Number(b.internalDate))
+
+  const added: string[] = []
+  if (msgs.length) {
+    const existing = must(await db.from('entries').select('id,type,amount,date,note,src').eq('user_id', uid).eq('deleted', false).gte('date', istDate(from - 7 * 864e5)).limit(1000))!
+    const done = must(await db.from('mail_seen').select('entry_id').eq('user_id', uid).eq('result', 'matched').limit(1000))!
+    const used = new Set<string>(done.map(r => r.entry_id))
+    const rows = new Map<string, Record<string, unknown>>(), log = []
+    for (const m of msgs) {
+      const ms = Number(m.internalDate), headers = m.payload?.headers ?? []
+      const rec = { user_id: uid, msg_id: m.id, received_at: new Date(ms).toISOString(), result: 'ignored', entry_id: null as string | null, subject: null as string | null }
+      log.push(rec)
+      const genuine = fromBank(headers), x = genuine ? parseAlert(bodyText(m.payload), ms) : null
+      if (!x) {
+        rec.result = 'unread'
+        rec.subject = (genuine ? '' : 'Not confirmed as Kotak: ') + String(headers.find((h: { name: string }) => h.name.toLowerCase() === 'subject')?.value ?? '').replace(/\d{3,}/g, '…').slice(0, 120)
+        continue
+      }
+      if (x.date < link.since) continue
+      const hit = findExisting(x, existing, used)
+      if (hit) { used.add(hit.id); rec.result = 'matched'; rec.entry_id = hit.id; continue }
+      const id = x.rrn ? 'm-' + x.rrn : 'm-g' + m.id
+      rec.result = 'added'; rec.entry_id = id
+      if (!rows.has(id)) rows.set(id, { user_id: uid, id, type: typeFor(x), amount: x.amount, date: x.date, ts: rec.received_at, note: x.who, src: 'mail' })
+    }
+    // ignoreDuplicates: an entry the user already edited or deleted is never brought back
+    if (rows.size) added.push(...must(await db.from('entries').upsert([...rows.values()], { onConflict: 'user_id,id', ignoreDuplicates: true }).select('id'))!.map(r => r.id))
+    must(await db.from('mail_seen').upsert(log, { onConflict: 'user_id,msg_id', ignoreDuplicates: true }))
+  }
+  const more = fresh.length > batch.length
+  must(await db.from('mail_links').update({ expired: false, ...(more ? {} : { last_sync: startedAt }) }).eq('user_id', uid))
+  return { added, more, ...(await status(uid)) }
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
+  try {
+    const { data: { user } } = await db.auth.getUser((req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, ''))
+    if (!user) return json({ error: 'Please sign in again.' }, 401)
+    const body = await req.json().catch(() => ({}))
+    if (!must(await db.from('mail_access').select('user_id').eq('user_id', user.id).maybeSingle())) return json({ allowed: false })
+    if (body.action === 'status') return json(await status(user.id))
+    if (body.action === 'disconnect') return json(await disconnect(user.id))
+    if (!CID || !SECRET) throw new Fail('The Google keys are not saved in Supabase yet.')
+    if (body.action === 'start') {
+      if (typeof body.state !== 'string' || body.state.length < 20) return json({ error: 'Bad request' }, 400)
+      return json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: CID, redirect_uri: REDIRECT, response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent select_account', state: body.state }) })
+    }
+    if (body.action === 'connect') return json(await connect(user.id, String(body.code ?? '')))
+    if (body.action === 'sync') return json(await sync(user.id))
+    return json({ error: 'Bad request' }, 400)
+  } catch (e) {
+    if (e instanceof Fail) return json({ error: e.message }, 422)
+    console.error(e)
+    return json({ error: 'Something went wrong while reading bank emails.' }, 500)
+  }
+})

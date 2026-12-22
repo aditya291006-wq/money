@@ -237,6 +237,9 @@ window.showWelcome=function(name,first){var w=document.getElementById('welcome')
 .dot{width:10px;height:10px;border-radius:50%;flex:none;margin-top:6px}
 .row .t{flex:1;min-width:0}
 .row .t b{font-weight:600;font-size:15px}
+.row .t .tyb{border:0;background:transparent;color:inherit;padding:4px 0;font:600 15px/1.2 inherit;font-family:inherit;cursor:pointer}
+.row .chips{margin:6px 0}
+.aft{font-size:12px;color:var(--mute);margin-top:2px;font-variant-numeric:tabular-nums}
 .row .t .tm{font-size:12px;color:var(--mute);margin-left:6px}
 .nb{display:block;width:100%;text-align:left;border:0;background:transparent;padding:2px 0;margin-top:1px;font-size:14px;cursor:text;overflow-wrap:anywhere}
 .nb.ph{color:var(--mute);font-style:italic;font-size:13px}
@@ -327,6 +330,14 @@ window.showWelcome=function(name,first){var w=document.getElementById('welcome')
     <h2>Padaku · bank statement reader</h2>
     <div class="psub">Reads PDF statements from most Indian banks, plus CSV and Excel.</div>
     <div id="impBody"></div>
+  </div>
+
+  <div class="card imp" id="mailCard" style="display:none">
+    <h2>Bank emails</h2>
+    <div class="ihint" id="mailInfo" style="margin:0 0 10px"></div>
+    <div class="bkrow"><button class="pill pri" id="mailGo"></button><button class="pill" id="mailOff" style="display:none">Disconnect</button></div>
+    <div class="ihint" id="mailMsg" role="status"></div>
+    <div class="ihint" id="mailUnread"></div>
   </div>
 
   <div class="card imp" id="bkCard">
@@ -527,6 +538,15 @@ body.noscroll{overflow:hidden}
   function list(){return Object.keys(entries).map(function(k){return entries[k]})}
   function sums(arr){var t={received:0,personal:0,household:0,investment:0};arr.forEach(function(e){if(t[e.type]!=null)t[e.type]+=e.amount});return t}
 
+  // balance in hand right after each entry, in date and time order
+  function runBal(all){
+    var m={},b=0;
+    all.slice().sort(function(a,c){return a.date!==c.date?(a.date<c.date?-1:1):a.ts!==c.ts?(a.ts<c.ts?-1:1):0}).forEach(function(e){b+=e.type==='received'?e.amount:-e.amount;m[e.id]=Math.round(b*100)/100});
+    return m;
+  }
+  var typingId=null; // entry whose category is being changed
+  function setType(e,type,cat){var c=Object.assign({},entries[e.id]||e,{type:type});if(cat)c.cat=cat;else delete c.cat;typingId=null;save(c)}
+
   function render(){
     var all=list(), tot=sums(all), bal=tot.received-tot.personal-tot.household-tot.investment;
     var b=$('bal'); b.textContent=(bal<0?'−':'')+fmt.format(Math.abs(bal)); b.className='n'+(bal<0?' neg':'');
@@ -553,14 +573,23 @@ body.noscroll{overflow:hidden}
     $('hh').textContent=dayE.length?(dayName(selDay)==='Today'?'Today’s entries':'Entries on '+fromKey(selDay).toLocaleDateString('en-IN',{day:'numeric',month:'short'}))+' · tap a note to edit':'';
     var h=$('hist'); h.textContent='';
     if(!dayE.length){h.appendChild(el('div','empty','Nothing recorded for this day.'));return}
-    var box=el('div','list');
+    var box=el('div','list'),after=runBal(all);
     dayE.forEach(function(e){
       var T=TYPES[e.type]||TYPES.personal, r=el('div','row'), dot=el('span','dot'), C=catOf(e);
       dot.style.background=C?C.color:T.color;
       var t=el('div','t'), head=el('div');
-      head.appendChild(el('b',null,C?C.name:T.label));
-      head.appendChild(el('span','tm',(C?T.label+' · ':'')+(e.src==='stmt'?'from statement':new Date(e.ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}))));
+      var lb;
+      if(e.type==='received')lb=el('b',null,C?C.name:T.label);
+      else{lb=el('button','tyb',(C?C.name:T.label)+' ▾');lb.setAttribute('aria-label','Change category');lb.addEventListener('click',function(){typingId=typingId===e.id?null:e.id;render()})}
+      head.appendChild(lb);
+      head.appendChild(el('span','tm',(C?T.label+' · ':'')+(e.src==='stmt'?'from statement':new Date(e.ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+(e.src==='mail'?' · email':''))));
       t.appendChild(head);
+      if(typingId===e.id){
+        var tc=el('div','chips');
+        [['personal','Personal','p'],['household','Household','h'],['investment','Investment','i']].forEach(function(o){var c=el('button','chip'+(!C&&e.type===o[0]?' on '+o[2]:''),o[1]);c.addEventListener('click',function(){setType(e,o[0])});tc.appendChild(c)});
+        CATS.forEach(function(k){var c=el('button','chip',k.name);c.style.borderColor=k.color;if(C===k){c.style.background=k.color;c.style.color=inkFor(k.color)}c.addEventListener('click',function(){setType(e,k.parent,k.id)});tc.appendChild(c)});
+        t.appendChild(tc);
+      }
       if(editingId===e.id){
         var inp=el('input','ne');inp.type='text';inp.value=e.note||'';inp.maxLength=80;inp.placeholder='What was this for?';inp.setAttribute('aria-label','Note');
         var done=false;
@@ -574,6 +603,7 @@ body.noscroll{overflow:hidden}
         nb.addEventListener('click',function(){editingId=e.id;render()});
         t.appendChild(nb);
       }
+      var ab=after[e.id];t.appendChild(el('div','aft','Balance after: '+(ab<0?'−':'')+fmt.format(Math.abs(ab))));
       var amt=el('span','a'+(T.sign>0?' in':''),(T.sign>0?'+':'−')+fmt.format(e.amount));amt.style.background=C?C.color:(({received:'var(--tg)',personal:'var(--tb)',household:'var(--to)',investment:'var(--ty)'})[e.type]||'var(--tb)');if(C)amt.style.setProperty('color',inkFor(C.color),'important');
       var x=el('button','x','×'); x.setAttribute('aria-label','Delete entry'); x.addEventListener('click',function(){removeEntry(e)});
       r.appendChild(dot);r.appendChild(t);r.appendChild(amt);r.appendChild(x);box.appendChild(r);
@@ -744,7 +774,7 @@ body.noscroll{overflow:hidden}
       if(M.desc>=0){for(var p=M.desc;p<=last;p++){if(r[p]!=null&&String(r[p]).trim())parts.push(String(r[p]))}}
       var desc=parts.join(' ');
       if(!desc){for(var u=0;u<r.length;u++){if(typeof r[u]==='string'&&r[u].length>desc.length&&!parseDate(r[u])&&!parseNum(r[u]))desc=r[u]}}
-      out.push({date:dk,desc:desc.replace(/\s+/g,' ').trim(),amt:Math.round(pick.n*100)/100,dir:dir,bal:bal});
+      out.push({date:dk,desc:desc.replace(/\s+/g,' ').trim(),amt:Math.round(pick.n*100)/100,dir:dir,bal:bal,ref:M.ref>=0&&r[M.ref]!=null?String(r[M.ref]):''});
     }
     return out;
   }
@@ -760,13 +790,20 @@ body.noscroll{overflow:hidden}
   }
   function h32(s){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)}
   function prepRows(raw){
-    var seen={};
+    var seen={},used={};
+    // the bank's 12-digit UPI reference is the surest way to spot a payment already added from an email
+    raw.forEach(function(r){
+      r.mail=null;
+      ((r.ref||'')+' '+r.desc).replace(/\d{12}/g,function(n){var e=entries['m-'+n];if(e&&!used[e.id]&&Math.abs(e.amount-r.amt)<0.005&&(e.type==='received')===(r.dir==='in')){r.mail=e.id;used[e.id]=1}return n});
+    });
     return raw.map(function(r){
       var key=r.date+'|'+r.dir+'|'+r.amt+'|'+r.desc,occ=seen[key]||0;seen[key]=occ+1;
       r.id='i'+h32(key)+(occ?'-'+occ:'');
       r.added=!!entries[r.id];
       var want=r.dir==='in'?['received']:['personal','household','investment'];
-      r.dupe=!r.added&&list().some(function(e){return e.src!=='stmt'&&e.date===r.date&&Math.abs(e.amount-r.amt)<0.005&&want.indexOf(e.type)>=0});
+      var hit=r.mail;
+      if(!hit&&!r.added){var m=list().filter(function(e){return !used[e.id]&&e.src!=='stmt'&&e.date===r.date&&Math.abs(e.amount-r.amt)<0.005&&want.indexOf(e.type)>=0})[0];if(m){hit=m.id;used[hit]=1}}
+      r.dupe=!r.added&&!!hit;
       r.choice=(r.added||r.dupe)?'skip':(r.dir==='in'?'received':(/zerodha/i.test(r.desc)?'investment':null));
       return r;
     });
@@ -868,7 +905,7 @@ body.noscroll{overflow:hidden}
       }
       b.appendChild(box);
     }else b.appendChild(el('div','ihint','No running balance in this file, so Padaku couldn’t double-check it.'));
-    if(rows.some(function(r){return r.dupe}))b.appendChild(el('div','ihint','Rows marked “already added” match something you typed by hand and are skipped. Tap a type to include one anyway.'));
+    if(rows.some(function(r){return r.dupe}))b.appendChild(el('div','ihint','Rows marked “already added” match something you typed by hand or that came from a bank email, and are skipped. Tap a type to include one anyway.'));
     rows.forEach(function(r,ri){
       var row=el('div','irow'+(badSet[ri]?' bad':'')),l1=el('div','l1'),l=el('span',null,fmtD(r.date));
       if(r.added)l.appendChild(el('span','tag',' · already imported'));else if(r.dupe)l.appendChild(el('span','tag',' · already added'));
@@ -942,7 +979,7 @@ body.noscroll{overflow:hidden}
         arr.forEach(function(e){
           if(e&&typeof e.id==='string'&&TYPES[e.type]&&typeof e.amount==='number'&&isFinite(e.amount)&&e.amount>0&&typeof e.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(e.date)&&typeof e.ts==='string'){
             var c={id:e.id.slice(0,60),type:e.type,amount:Math.round(e.amount*100)/100,ts:e.ts,date:e.date,note:String(e.note||'').slice(0,80)};
-            if(e.src==='stmt')c.src='stmt';if(typeof e.cat==='string'&&/^c[a-z0-9]{1,20}$/.test(e.cat))c.cat=e.cat;ok.push(c)
+            if(e.src==='stmt'||e.src==='mail')c.src=e.src;if(typeof e.cat==='string'&&/^c[a-z0-9]{1,20}$/.test(e.cat))c.cat=e.cat;ok.push(c)
           }else bad++;
         });
         if(!ok.length)throw 0;
@@ -1028,7 +1065,8 @@ body.noscroll{overflow:hidden}
   var _render=render;render=function(){_render();showLast();renderWeek()};
   // ---- boot ----
   lsLoad(); snap(); render(); renderImp(); showLast();
-  window.MT={list:list,
+  window.MT={list:list,toast:toast,
+    drop:function(ids){ids.forEach(function(i){delete entries[i]});lsSave();render()},
     apply:function(rows){rows.forEach(function(r){if(r.deleted)delete entries[r.id];else entries[r.id]=r});lsWrite();snap();render()},
     cats:function(){return CATS.slice()},
     setCats:function(a){CATS=a.filter(okCat);saveCats(true);renderCats();render()},
@@ -1077,6 +1115,9 @@ body.noscroll{overflow:hidden}
 <script type="module">
 if(/\.vercel\.app$/.test(location.hostname)){
   const $=i=>document.getElementById(i),box=$('login'),err=$('lgerr')
+  // coming back from Google's Gmail permission page: take the one-time code out of the address right away
+  let back=null
+  {const u=new URLSearchParams(location.search);if(u.has('state')&&(u.has('code')||u.has('error'))){back={code:u.get('code'),state:u.get('state')};history.replaceState(null,'',location.pathname)}}
   const show=on=>{box.style.display=on?'flex':'none'}
   const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}}
   let sb=null,uid=null,timer=null,busy=false,catsDirty=LS.get('mt-cats-dirty',false),status=null
@@ -1115,6 +1156,68 @@ if(/\.vercel\.app$/.test(location.hostname)){
     }catch(e){setStatus('☁ Sync paused: '+(e.message||'offline')+'. Will retry.')}
   }
 
+  // ---- bank emails (Gmail) ----
+  let mail=null,mailBusy=false,mailAt=0
+  const mailCall=async body=>{
+    const {data,error}=await sb.functions.invoke('bank-mail',{body})
+    if(error){let m='';try{m=(await error.context.json()).error}catch(e){}throw new Error(m||'Couldn’t reach the bank email reader.')}
+    return data
+  }
+  const mailMsg=(t,bad)=>{const m=$('mailMsg');m.textContent=t||'';m.style.color=bad?'var(--red)':''}
+  function mailShow(s){
+    if(s)mail=s
+    $('mailCard').style.display=mail&&mail.allowed?'':'none'
+    if(!mail||!mail.allowed)return
+    const on=mail.connected&&!mail.expired
+    const day=k=>new Date(k+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})
+    $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your Kotak alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only searches for emails from Kotak.'
+      :mail.expired?'Google has ended the connection to '+mail.email+'. Connect again to carry on. Nothing is lost.'
+      :'Reading Kotak alerts from '+mail.email+', from '+day(mail.since)+' onwards.'+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
+    $('mailGo').textContent=on?'Check now':mail.expired?'Connect again':'Connect Gmail'
+    $('mailOff').style.display=mail.connected?'':'none'
+    const un=mail.unread||[]
+    $('mailUnread').textContent=un.length?'Couldn’t read these, so they were not added: '+un.map(x=>'“'+x.subject+'” ('+new Date(x.received_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+')').join(', '):''
+  }
+  async function mailSync(byHand){
+    if(!uid||mailBusy||!navigator.onLine||!mail||!mail.connected||mail.expired)return
+    if(!byHand&&Date.now()-mailAt<60e3)return
+    mailBusy=true;mailAt=Date.now();$('mailGo').disabled=true;mailMsg('Checking your bank emails…')
+    const me=uid;let ids=[]
+    try{
+      await flush()
+      for(let i=0;i<10;i++){const r=await mailCall({action:'sync'});if(uid!==me)return;ids=ids.concat(r.added);mailShow(r);if(!r.more)break}
+      mailMsg(ids.length?'':'No new bank emails.')
+    }catch(e){mailMsg(e.message,true)}
+    finally{mailBusy=false;$('mailGo').disabled=false}
+    if(ids.length&&uid===me){
+      await pull()
+      const n=ids.length+(ids.length===1?' entry':' entries')
+      mailMsg('Added '+n+'.');window.MT.toast('Added '+n+' from bank emails',()=>window.MT.drop(ids))
+    }
+  }
+  async function mailStart(){
+    try{
+      if(back){
+        const b=back;back=null
+        if(b.state!==LS.get('mt-mail-state',null))window.MT.toast('Gmail wasn’t connected. Tap Connect Gmail again.')
+        else if(!b.code)window.MT.toast('Gmail wasn’t connected.')
+        else{mailShow(await mailCall({action:'connect',code:b.code}));window.MT.toast('Gmail connected. Reading your bank emails…')}
+        LS.del('mt-mail-state')
+      }
+    }catch(e){mailMsg(e.message,true);window.MT.toast(e.message)}
+    try{if(!mail||!mail.connected)mailShow(await mailCall({action:'status'}))}catch(e){return}
+    mailSync()
+  }
+  $('mailGo').onclick=async()=>{
+    if(mail.connected&&!mail.expired)return mailSync(true)
+    $('mailGo').disabled=true;mailMsg('Opening Google…')
+    try{const state=crypto.randomUUID();LS.set('mt-mail-state',state);location.href=(await mailCall({action:'start',state})).url}
+    catch(e){mailMsg(e.message,true)}
+    $('mailGo').disabled=false
+  }
+  $('mailOff').onclick=async()=>{try{mailShow(await mailCall({action:'disconnect'}));mailMsg('Disconnected. Your entries stay as they are.')}catch(e){mailMsg(e.message,true)}}
+  setInterval(()=>{if(!document.hidden)mailSync()},120e3)
+
   // ---- name + welcome ----
   const hello=t=>{const h=$('hello');h.textContent=t;h.classList.add('on');setTimeout(()=>h.classList.remove('on'),3200)}
   const nameKey=()=>'mt-name-'+uid
@@ -1147,7 +1250,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
       LS.set('mt-owner',uid)
     }
     if(status)status.title=session.user.email||''
-    await flush();await pull();await loadName(session)
+    await flush();await pull();await loadName(session);mailStart()
   }
   try{
     const {createClient}=await import('https://esm.sh/@supabase/supabase-js@2')
@@ -1162,10 +1265,10 @@ if(/\.vercel\.app$/.test(location.hostname)){
     }
     const {data:{session}}=await sb.auth.getSession()
     show(!session);if(session)start(session)
-    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-lastname');window.setHead();LS.del('mt-cats-dirty');catsDirty=false}})
+    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;mail=null;mailShow();mailMsg('');window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-lastname');window.setHead();LS.del('mt-cats-dirty');catsDirty=false}})
     $('gbtn').onclick=async()=>{err.textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)err.textContent=error.message}
     addEventListener('online',()=>{flush().then(pull)})
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid){flush().then(pull);greet()}})
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid){flush().then(pull).then(()=>mailSync());greet()}})
   }catch(e){/* offline: keep the app usable with what is on this phone */}
 }
 </script>
