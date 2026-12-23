@@ -116,6 +116,8 @@ window.showWelcome=function(name,first){var w=document.getElementById('welcome')
     <div class="sub" id="balsub">Loading…</div>
   </div>
 
+  <button class="mitem hxopen" id="hxOpen"><span>📒 Monthly history<small>Every transaction, and where the money went</small></span><i aria-hidden="true">›</i></button>
+
   <div class="qotd"><span>💡 Money tip of the day</span><p id="qotd"></p></div>
   <div class="card wk" id="wkCard" style="display:none">
     <div class="wkh"><b>🔔 Weekly check-in</b><span id="wkRange"></span></div>
@@ -301,6 +303,51 @@ window.showWelcome=function(name,first){var w=document.getElementById('welcome')
     <div id="hist"></div>
   </div>
 </div>
+<style>
+.hxopen{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer}
+.hxopen small{display:block;font-weight:500;font-size:12px;color:var(--mute);margin-top:2px}
+.hxopen i{font-style:normal;font-size:24px;line-height:1;color:var(--mute)}
+.hx{position:fixed;inset:0;z-index:30;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:none}
+.hx.on{display:block}
+.hxin{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 40px)}
+.hx h3{margin:18px 4px 8px;font-size:15px;font-weight:700}
+.hx h3 small{font-weight:500;font-size:12px;color:var(--mute);margin-left:6px}
+.hx .mh{margin:6px 0 12px}
+.hxsum{padding:4px 16px}
+.hxl{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+.hxl:first-child{border-top:0}
+.hxl b,.hxp b,.hxt td{font-variant-numeric:tabular-nums}
+.hxl.end{font-weight:700}.hxl.end b{font-size:20px}
+.hxl .in{color:var(--green)}
+.hxp{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;padding:11px 14px;cursor:pointer;font-size:14px}
+.hxp:first-child{border-top:0}
+.hxp .l{display:flex;justify-content:space-between;gap:10px}
+.hxp .l span{min-width:0;overflow-wrap:anywhere}
+.hxp .l b{white-space:nowrap}
+.hxp small{color:var(--mute);font-size:12px}
+.hxbar{height:5px;border-radius:9px;background:var(--line);margin-top:6px;overflow:hidden}
+.hxbar i{display:block;height:100%;border-radius:9px;background:var(--orange)}
+.hxsub{padding:0 14px 10px;font-size:13px}
+.hxsub div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;color:var(--mute);font-variant-numeric:tabular-nums}
+.hx .chips{margin-bottom:10px}
+.hx .chip.on{background:var(--ink)!important;color:var(--bg)!important;border-color:var(--ink)}
+.hxt{width:100%;border-collapse:collapse;font-size:13px}
+.hxt th{font-size:11px;font-weight:600;color:var(--mute);text-align:left;padding:10px 5px 8px}
+.hxt td{border-top:1px solid var(--line);padding:10px 5px;vertical-align:top}
+.hxt th:first-child,.hxt td:first-child{padding-left:12px;white-space:nowrap}
+.hxt th:last-child,.hxt td:last-child{padding-right:12px}
+.hxt .r{text-align:right;white-space:nowrap}
+.hxt td.w{overflow-wrap:anywhere;min-width:70px}
+.hxt td small{display:block;color:var(--mute);font-size:11px;margin-top:1px}
+.hxt .amtc{font-weight:700}.hxt .amtc.in{color:var(--green)}
+.hxt .edge td{color:var(--mute);font-weight:600}
+.hxt .edge td.r{color:var(--ink)}
+</style>
+<div class="hx" id="hx" role="dialog" aria-modal="true" aria-label="Monthly history"><div class="hxin">
+  <div class="dhead"><b>Monthly history</b><button class="ib" id="hxClose" aria-label="Close monthly history">✕</button></div>
+  <div class="mh"><button class="ib" id="hxPrev" aria-label="Previous month">‹</button><div class="t" id="hxTitle"></div><button class="ib" id="hxNext" aria-label="Next month">›</button></div>
+  <div id="hxBody"></div>
+</div></div>
 <div class="dback" id="dback"></div>
 <aside class="drawer" id="drawer" aria-hidden="true" aria-label="Menu">
   <div class="dhead"><b>Menu</b><button class="ib" id="menuClose" aria-label="Close menu">✕</button></div>
@@ -539,9 +586,10 @@ body.noscroll{overflow:hidden}
   function sums(arr){var t={received:0,personal:0,household:0,investment:0};arr.forEach(function(e){if(t[e.type]!=null)t[e.type]+=e.amount});return t}
 
   // balance in hand right after each entry, in date and time order
+  function byTime(a,c){return a.date!==c.date?(a.date<c.date?-1:1):a.ts!==c.ts?(a.ts<c.ts?-1:1):0}
   function runBal(all){
     var m={},b=0;
-    all.slice().sort(function(a,c){return a.date!==c.date?(a.date<c.date?-1:1):a.ts!==c.ts?(a.ts<c.ts?-1:1):0}).forEach(function(e){b+=e.type==='received'?e.amount:-e.amount;m[e.id]=Math.round(b*100)/100});
+    all.slice().sort(byTime).forEach(function(e){b+=e.type==='received'?e.amount:-e.amount;m[e.id]=Math.round(b*100)/100});
     return m;
   }
   var typingId=null; // entry whose category is being changed
@@ -568,6 +616,7 @@ body.noscroll{overflow:hidden}
     $('eod').textContent='Balance at the end of this day: '+(eod<0?'−':'')+fmt.format(Math.abs(eod));
 
     renderCal(all);
+    renderHx(all);
 
     // entries of selected day
     $('hh').textContent=dayE.length?(dayName(selDay)==='Today'?'Today’s entries':'Entries on '+fromKey(selDay).toLocaleDateString('en-IN',{day:'numeric',month:'short'}))+' · tap a note to edit':'';
@@ -655,6 +704,94 @@ body.noscroll{overflow:hidden}
   $('calBtn').addEventListener('click',function(){calOpen=!calOpen;if(calOpen){var d=fromKey(selDay);calY=d.getFullYear();calM=d.getMonth()}render()});
   $('mPrev').addEventListener('click',function(){calM--;if(calM<0){calM=11;calY--}render()});
   $('mNext').addEventListener('click',function(){calM++;if(calM>11){calM=0;calY++}render()});
+
+  // ---- monthly history: every transaction of a month with the balance after it ----
+  var hxOn=false,hxMonth=null,hxFilter='all',hxWho=null,hxAllWho=false,hxNewest=false;
+  function money(n){n=Math.round(n*100)/100;return (n<0?'−':'')+fmt.format(Math.abs(n))}
+  function moveMonth(k,by){var p=k.split('-'),d=new Date(+p[0],+p[1]-1+by,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)}
+  // the name to show for an entry: statement lines look like UPI/NAME/412345678901/UPI
+  function whoOf(e){
+    var n=(e.note||'').trim(),m=n.match(/^UPI\/([^\/]*)/i);
+    if(m&&m[1].trim())n=m[1];
+    return n.replace(/\b\d{9,}\b/g,'').replace(/\/{2,}/g,'/').replace(/^[\s\/-]+|[\s\/-]+$/g,'').replace(/\s+/g,' ');
+  }
+  function labelOf(e){var C=catOf(e);return C?C.name:(TYPES[e.type]||TYPES.personal).label}
+  function hxRowDay(e){return fromKey(e.date).toLocaleDateString('en-IN',{day:'numeric',month:'short'})}
+  function renderHx(all){
+    if(!hxOn)return;
+    var now=dayKey(new Date()).slice(0,7),box=$('hx'),B=$('hxBody'),top=box.scrollTop;
+    var firstM=all.reduce(function(a,e){return e.date.slice(0,7)<a?e.date.slice(0,7):a},now);
+    var name=fromKey(hxMonth+'-01').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+    $('hxTitle').textContent=name;$('hxPrev').disabled=hxMonth<=firstM;$('hxNext').disabled=hxMonth>=now;
+    var before=sums(all.filter(function(e){return e.date.slice(0,7)<hxMonth})),open=before.received-before.personal-before.household-before.investment;
+    var rows=all.filter(function(e){return e.date.slice(0,7)===hxMonth}).sort(byTime),t=sums(rows),spent=t.personal+t.household,close=open+t.received-spent-t.investment;
+    var after=runBal(all),live=hxMonth===now;
+    B.textContent='';
+
+    var S=el('div','card hxsum');
+    function line(a,b,cls,bc){var l=el('div','hxl'+(cls?' '+cls:''));l.appendChild(el('span',null,a));l.appendChild(el('b',bc,b));S.appendChild(l)}
+    line('Balance at the start',money(open));
+    line('Received','+'+money(t.received),'','in');
+    line('Spent','−'+money(spent));
+    if(t.investment)line('Invested','−'+money(t.investment));
+    line(live?'Balance now':'Balance at the end',money(close),'end');
+    B.appendChild(S);
+    if(hxMonth===firstM&&all.length)B.appendChild(el('div','ihint','This is your first month in the app, so it starts from ₹0. Money already in your bank before your first entry isn’t counted.'));
+    if(!rows.length){B.appendChild(el('div','empty','No transactions in '+name+'.'));box.scrollTop=top;return}
+
+    // where the money went, biggest first
+    var by={};
+    rows.forEach(function(e){if(e.type!=='personal'&&e.type!=='household')return;var w=whoOf(e),k=w?w.toLowerCase():' '+e.type;(by[k]=by[k]||{k:k,name:w||TYPES[e.type].label+' (no note)',sum:0,rows:[]});by[k].sum+=e.amount;by[k].rows.push(e)});
+    var ws=Object.keys(by).map(function(k){return by[k]}).sort(function(a,b){return b.sum-a.sum});
+    if(ws.length){
+      var h=el('h3',null,'Where it went');h.appendChild(el('small',null,'tap a name to see each payment'));B.appendChild(h);
+      var W=el('div','list');
+      (hxAllWho?ws:ws.slice(0,5)).forEach(function(w){
+        var b=el('button','hxp'),l=el('div','l'),n=el('span',null,w.name+' '),bar=el('div','hxbar'),f=el('i');
+        n.appendChild(el('small',null,w.rows.length>1?'× '+w.rows.length:''));l.appendChild(n);l.appendChild(el('b',null,money(w.sum)));
+        f.style.width=Math.max(2,w.sum/ws[0].sum*100)+'%';bar.appendChild(f);b.appendChild(l);b.appendChild(bar);
+        b.setAttribute('aria-expanded',hxWho===w.k);
+        b.addEventListener('click',function(){hxWho=hxWho===w.k?null:w.k;render()});W.appendChild(b);
+        if(hxWho===w.k){var s=el('div','hxsub');w.rows.forEach(function(e){var d=el('div');d.appendChild(el('span',null,hxRowDay(e)+' · '+labelOf(e)));d.appendChild(el('span',null,money(e.amount)));s.appendChild(d)});W.appendChild(s)}
+      });
+      if(ws.length>5){var m=el('button','hxp',hxAllWho?'Show fewer':'Show all '+ws.length);m.style.textAlign='center';m.addEventListener('click',function(){hxAllWho=!hxAllWho;render()});W.appendChild(m)}
+      B.appendChild(W);
+    }
+
+    // the sheet
+    var h2=el('h3',null,'All transactions');h2.appendChild(el('small',null,String(rows.length)));B.appendChild(h2);
+    var opts=[['all','All']];['received','personal','household','investment'].forEach(function(k){if(t[k])opts.push([k,TYPES[k].label])});
+    CATS.forEach(function(c){if(rows.some(function(e){return e.cat===c.id}))opts.push([c.id,c.name])});
+    if(!opts.some(function(o){return o[0]===hxFilter}))hxFilter='all';
+    var ch=el('div','chips');
+    opts.forEach(function(o){var c=el('button','chip'+(hxFilter===o[0]?' on':''),o[1]);c.setAttribute('aria-pressed',hxFilter===o[0]);c.addEventListener('click',function(){hxFilter=o[0];render()});ch.appendChild(c)});
+    var ord=el('button','chip',hxNewest?'↓ Newest first':'↑ Oldest first');ord.setAttribute('aria-label','Change order');ord.addEventListener('click',function(){hxNewest=!hxNewest;render()});ch.appendChild(ord);
+    B.appendChild(ch);
+    var show=hxFilter==='all'?rows.slice():rows.filter(function(e){return e.type===hxFilter||e.cat===hxFilter});
+    if(hxNewest)show.reverse();
+    var L=el('div','list'),T=el('table','hxt'),hd=el('thead'),hr=el('tr'),bd=el('tbody');
+    ['Date','Details','Amount','Balance'].forEach(function(x,i){var c=el('th',i>1?'r':null,x);c.scope='col';hr.appendChild(c)});hd.appendChild(hr);T.appendChild(hd);
+    function edge(a,b){var r=el('tr','edge'),c=el('td',null,a);c.colSpan=3;r.appendChild(c);r.appendChild(el('td','r',b));bd.appendChild(r)}
+    if(hxFilter==='all'&&!hxNewest)edge('Balance at the start',money(open));
+    show.forEach(function(e){
+      var r=el('tr'),d=el('td',null,hxRowDay(e)),w=el('td','w'),who=whoOf(e),lab=labelOf(e),inn=e.type==='received';
+      // bank statements give the date only, so no time is shown for them
+      if(e.src!=='stmt')d.appendChild(el('small',null,new Date(e.ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})));
+      w.appendChild(document.createTextNode(who||lab));if(who)w.appendChild(el('small',null,lab));
+      r.appendChild(d);r.appendChild(w);r.appendChild(el('td','r amtc'+(inn?' in':''),(inn?'+':'−')+fmt.format(e.amount)));r.appendChild(el('td','r',money(after[e.id])));bd.appendChild(r);
+    });
+    if(hxFilter==='all'&&hxNewest)edge('Balance at the start',money(open));
+    if(hxFilter!=='all')edge('Total · '+show.length+(show.length===1?' transaction':' transactions'),money(show.reduce(function(a,e){return a+e.amount},0)));
+    T.appendChild(bd);L.appendChild(T);B.appendChild(L);
+    box.scrollTop=top;
+  }
+  function hxGo(m){hxMonth=m;hxWho=null;hxAllWho=false;hxFilter='all';render();$('hx').scrollTop=0}
+  function hxShut(){hxOn=false;$('hx').classList.remove('on');document.body.classList.remove('noscroll');$('hxOpen').focus({preventScroll:true})}
+  $('hxOpen').addEventListener('click',function(){hxOn=true;$('hx').classList.add('on');document.body.classList.add('noscroll');hxGo(dayKey(new Date()).slice(0,7));$('hxClose').focus({preventScroll:true})});
+  $('hxClose').addEventListener('click',hxShut);
+  document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&hxOn)hxShut()});
+  $('hxPrev').addEventListener('click',function(){hxGo(moveMonth(hxMonth,-1))});
+  $('hxNext').addEventListener('click',function(){hxGo(moveMonth(hxMonth,1))});
 
   // ---- storage: db (per person) with localStorage fallback ----
   var _prev={};
@@ -928,7 +1065,9 @@ body.noscroll{overflow:hidden}
   async function doImport(){
     var rows=imp.rows.filter(function(r){return r.choice&&r.choice!=='skip'&&!r.added});
     if(!rows.length)return;
-    var made=rows.map(function(r,i){var p=r.date.split('-');var ty=r.choice,ct=null;if(ty.indexOf('cat:')===0){ct=ty.slice(4);var K=null;CATS.forEach(function(k){if(k.id===ct)K=k});ty=K?K.parent:'personal';if(!K)ct=null}var o={id:r.id,type:ty,amount:r.amt,ts:new Date(+p[0],+p[1]-1,+p[2],12,0,i%60).toISOString(),date:r.date,note:r.desc.slice(0,80),src:'stmt'};if(ct)o.cat=ct;return o});
+    // seconds after noon keep the statement's own order within a day, also when it lists newest first
+    var newestFirst=rows[0].date>rows[rows.length-1].date;
+    var made=rows.map(function(r,i){if(newestFirst)i=rows.length-1-i;var p=r.date.split('-');var ty=r.choice,ct=null;if(ty.indexOf('cat:')===0){ct=ty.slice(4);var K=null;CATS.forEach(function(k){if(k.id===ct)K=k});ty=K?K.parent:'personal';if(!K)ct=null}var o={id:r.id,type:ty,amount:r.amt,ts:new Date(+p[0],+p[1]-1,+p[2],12,0,i).toISOString(),date:r.date,note:r.desc.slice(0,80),src:'stmt'};if(ct)o.cat=ct;return o});
     made.forEach(function(e){entries[e.id]=e;if(store)pending[e.id]=1});
     var last=made.map(function(e){return e.date}).sort().pop();
     imp=null;impErr='';
