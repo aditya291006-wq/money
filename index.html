@@ -12,13 +12,17 @@
 <meta name="apple-mobile-web-app-title" content="Money">
 <meta name="theme-color" content="#0b1b3a">
 <meta name="claude:search" content="A simple personal money tracker. Bank payments arrive from bank emails or a statement and are sorted into Personal, Household and your own categories. See the balance in hand, a calendar, search, monthly history, insights and spending limits. Also called a pocket money or expense diary.">
-<script>if("serviceWorker" in navigator){var _had=!!navigator.serviceWorker.controller,_rl=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(_had&&!_rl){_rl=true;location.reload()}});addEventListener("load",function(){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){r.update()}).catch(function(){})})}</script>
+<script>
+// The page itself is always fetched fresh, so a new version never needs to reload an app that is open.
+// The offline copy is refreshed a few seconds after opening, once the welcome page is done.
+if("serviceWorker" in navigator)addEventListener("load",function(){setTimeout(function(){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){return r.update()}).catch(function(){})},4500)});
+</script>
 <script>(function(){var r=document.documentElement,c,m;try{c=localStorage.getItem("mt-look");m=localStorage.getItem("mt-mode")}catch(e){}r.dataset.c=/^(blue|green|red)$/.test(c)?c:"blue";r.dataset.theme=m==="light"?"light":"dark"})()</script>
 <link rel="preload" href="lib/fraunces.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="lib/fraunces-rupee.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-@font-face{font-family:Fraunces;font-weight:400 800;font-display:swap;src:url(lib/fraunces-rupee.woff2) format("woff2");unicode-range:U+20B9}
-@font-face{font-family:Fraunces;font-weight:400 800;font-display:swap;src:url(lib/fraunces.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+2212}
+@font-face{font-family:Fraunces;font-weight:400 800;font-display:block;src:url(lib/fraunces-rupee.woff2) format("woff2");unicode-range:U+20B9}
+@font-face{font-family:Fraunces;font-weight:400 800;font-display:block;src:url(lib/fraunces.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+2212}
 @font-face{font-family:Inter;font-weight:400 800;font-display:swap;src:url(lib/inter-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4}
 @font-face{font-family:Inter;font-weight:400 800;font-display:swap;src:url(lib/inter.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212}
 /* three themes, each with a dark and a day version */
@@ -128,17 +132,17 @@ p{margin:0}
 .hxt .amtc{font-weight:700}.hxt .amtc.in{color:var(--in)}.hxt .edge td{color:var(--mute);font-weight:600}.hxt .edge td.r{color:var(--ink)}
 .empty{text-align:center;color:var(--mute);padding:26px 10px}
 /* welcome, login and name */
-.hello{position:fixed;inset:0;z-index:60;overflow:hidden;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;opacity:0;visibility:hidden;transition:opacity .6s,visibility .6s}.hello.on{opacity:1;visibility:visible;transition:none}
+.hello{position:fixed;inset:0;z-index:60;overflow:hidden;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;opacity:0;visibility:hidden;transition:opacity .45s ease-out,visibility .45s;will-change:opacity}.hello.on{opacity:1;visibility:visible;transition:none}
 .hello .say{position:relative;z-index:1;width:100%;max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 8vh) 28px 0}.hello .say p{font-size:18px;color:var(--mute)}
 .hello .say h1{margin:0 0 10px;font:700 34px/1.12 var(--serif)}.hello .say strong{display:block;font:800 clamp(38px,12vw,52px)/1.08 var(--serif);letter-spacing:-.02em;color:var(--acc);overflow-wrap:anywhere;margin-top:4px}
 .hello .art{--w:min(100vw,460px,62vh);flex:1;min-height:0;position:relative;overflow:hidden}.hello[data-m=hi] .art{--w:min(122vw,560px,78vh)}
 .hello .art::before{content:"";position:absolute;left:0;right:0;bottom:0;height:calc(var(--w)*.1264);background:var(--card)}
-.hello .art svg{position:absolute;bottom:0;left:50%;margin-left:calc(var(--w)/-2);width:var(--w);height:auto;overflow:visible}
+.hello .scene{position:absolute;bottom:0;left:50%;margin-left:calc(var(--w)/-2);width:var(--w);height:calc(var(--w)*1.0527)}.hello .scene svg{display:block;width:100%;height:100%;overflow:visible}.hello .coin{position:absolute;left:36.84%;top:24.5%;width:31.58%;height:30%;will-change:transform}
 .hello .foot{position:relative;z-index:1;background:var(--card);padding:4px max(22px,calc(50vw - 230px)) calc(env(safe-area-inset-bottom) + 26px)}.hello .foot .f{background:var(--bg);margin-bottom:10px}.hello .foot .go{margin-top:0}
 .hello:not([data-m=login]) .login,.hello:not([data-m=name]) .name,.hello:not([data-m=hi]) .hi{display:none}
 .goog{width:100%;min-height:54px;border:1px solid #c9ccd1;border-radius:16px;background:#fff;color:#1f1f1f;font-weight:700;display:flex;align-items:center;justify-content:center;gap:11px}.goog svg{width:20px;height:20px}
-.hello.on .drop{animation:drop .9s cubic-bezier(.3,.1,.3,1.25) both}.hello.on .say>*{animation:rise .6s both}.hello.on .say>*+*{animation-delay:.12s}
-@keyframes drop{from{transform:translateY(-190px) rotate(-24deg)}}@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+.hello.on .coin{animation:drop .9s cubic-bezier(.3,.1,.3,1.25) both}.hello.on .say>*{animation:rise .6s both;will-change:transform,opacity}.hello.on .say>*+*{animation-delay:.12s}
+@keyframes drop{from{transform:translateY(-160%) rotate(-24deg)}}@keyframes rise{from{opacity:0;transform:translateY(12px)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:359px){.hxt{font-size:12px}.wrap{padding-left:12px;padding-right:12px}}
 </style>
@@ -159,16 +163,17 @@ p{margin:0}
   function pile(x,n,rx){var ry=rx*.3,t=19,o='',dx,y;for(var i=0;i<n;i++){y=372-i*t-t;dx=x+[0,3,-2,2,-3,1,0][i%7];
     o+='<path d="M'+(dx-rx)+' '+y+'v'+t+'a'+rx+' '+ry+' 0 0 0 '+2*rx+' 0v-'+t+'z" fill="url(#side)"/><path d="M'+(dx-rx)+' '+(y+t)+'a'+rx+' '+ry+' 0 0 0 '+2*rx+' 0" fill="none" stroke="#8a5a12" stroke-width="1.5"/><ellipse cx="'+dx+'" cy="'+y+'" rx="'+rx+'" ry="'+ry+'" fill="#f6cf6a"/><ellipse cx="'+dx+'" cy="'+y+'" rx="'+rx*.8+'" ry="'+ry*.76+'" fill="#e9b446"/>'}
     return o+'<text transform="translate('+dx+' '+(y+7)+') scale(1 .42)" text-anchor="middle" font-size="'+rx*.86+'" font-weight="800" fill="#9a6514" dy="8">₹</text>'}
-  document.getElementById('art').innerHTML='<svg viewBox="0 0 380 400" aria-hidden="true"><defs><linearGradient id="side"><stop offset="0" stop-color="#f2c55a"/><stop offset=".45" stop-color="#d99a2b"/><stop offset="1" stop-color="#9c6516"/></linearGradient><linearGradient id="face" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbdc86"/><stop offset="1" stop-color="#dc9f30"/></linearGradient></defs><g fill="var(--acc)"><circle cx="196" cy="330" r="250" opacity=".07"/><circle cx="196" cy="330" r="180" opacity=".09"/><circle cx="196" cy="330" r="112" opacity=".11"/></g><path d="M-400 352H0Q190 326 380 352H780V402H-400Z" fill="var(--card)"/><g fill="#000" opacity=".22"><ellipse cx="92" cy="376" rx="69" ry="18"/><ellipse cx="326" cy="376" rx="69" ry="18"/><ellipse cx="210" cy="377" rx="74" ry="20"/></g>'+pile(76,3,62)+pile(312,5,62)+pile(194,7,66)+'<g transform="translate(200 158) rotate(14)"><g class="drop"><circle cx="5" cy="6" r="51" fill="#96600f"/><circle r="51" fill="url(#face)"/><circle r="40" fill="none" stroke="#b67a1c" stroke-width="3"/><text text-anchor="middle" y="19" font-size="53" font-weight="800" fill="#8a5910">₹</text></g></g></svg>';
+  document.getElementById('art').innerHTML='<div class="scene"><svg viewBox="0 0 380 400" aria-hidden="true"><defs><linearGradient id="side"><stop offset="0" stop-color="#f2c55a"/><stop offset=".45" stop-color="#d99a2b"/><stop offset="1" stop-color="#9c6516"/></linearGradient></defs><g fill="var(--acc)"><circle cx="196" cy="330" r="250" opacity=".07"/><circle cx="196" cy="330" r="180" opacity=".09"/><circle cx="196" cy="330" r="112" opacity=".11"/></g><path d="M-400 352H0Q190 326 380 352H780V402H-400Z" fill="var(--card)"/><g fill="#000" opacity=".22"><ellipse cx="92" cy="376" rx="69" ry="18"/><ellipse cx="326" cy="376" rx="69" ry="18"/><ellipse cx="210" cy="377" rx="74" ry="20"/></g>'+pile(76,3,62)+pile(312,5,62)+pile(194,7,66)+'</svg><div class="coin"><svg viewBox="-60 -60 120 120" aria-hidden="true"><defs><linearGradient id="face" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbdc86"/><stop offset="1" stop-color="#dc9f30"/></linearGradient></defs><g transform="rotate(14)"><circle cx="5" cy="6" r="51" fill="#96600f"/><circle r="51" fill="url(#face)"/><circle r="40" fill="none" stroke="#b67a1c" stroke-width="3"/><text text-anchor="middle" y="19" font-size="53" font-weight="800" fill="#8a5910">₹</text></g></svg></div></div>';
   function inert(on){var a=document.getElementById('app');if(a)a.inert=on;document.body.classList.toggle('noscroll',on)}
   window.helloOn=function(m){clearTimeout(timer);H.dataset.m=m;H.classList.add('on');inert(true)};
   window.helloOff=function(m){if(m&&H.dataset.m!==m)return;if(!H.classList.contains('on'))return;clearTimeout(timer);H.classList.remove('on');inert(false)};
-  window.showWelcome=function(name,first){if(!name)return;document.getElementById('wcHi').textContent=first?'Welcome':'Welcome back';document.getElementById('wcName').textContent=name;helloOn('hi');timer=setTimeout(function(){helloOff('hi')},3000)};
+  function seen(v){try{if(v)sessionStorage.setItem('mt-hi',v);return +sessionStorage.getItem('mt-hi')||0}catch(e){return 0}}
+  window.showWelcome=function(name,first){if(!name)return;seen(Date.now());document.getElementById('wcHi').textContent=first?'Welcome':'Welcome back';document.getElementById('wcName').textContent=name;helloOn('hi');timer=setTimeout(function(){helloOff('hi')},3000)};
   H.addEventListener('click',function(e){if(!e.target.closest('.foot'))helloOff('hi')});
   document.addEventListener('keydown',function(e){if(H.classList.contains('on')&&(e.key==='Escape'||e.key==='Enter'||e.key===' '))helloOff('hi')});
   // the login version of the app: greet a known person at once, otherwise start at the login page
   if(/\.vercel\.app$/.test(location.hostname)){var n=null,o=null;try{n=JSON.parse(localStorage.getItem('mt-lastname')||'null');o=localStorage.getItem('mt-owner')}catch(e){}
-    if(n){window._welcomed=Date.now();showWelcome(n)}else if(!o){helloOn('login');if(/access_token=|[?&]code=/.test(location.href))document.getElementById('gtxt').textContent='Signing you in…'}}
+    if(n){var last=seen();if(Date.now()-last<18e5)window._welcomed=last;else{window._welcomed=Date.now();showWelcome(n)}}else if(!o){helloOn('login');if(/access_token=|[?&]code=/.test(location.href))document.getElementById('gtxt').textContent='Signing you in…'}}
 })();
 </script>
 <div id="app">
