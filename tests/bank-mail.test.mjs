@@ -113,6 +113,19 @@ test('other banks: not a bank account payment', () => {
   assert.ok(!looksLikeAlert('Pre-approved loan offer! Rs 5,00,000 credited in minutes'))
   assert.ok(looksLikeAlert('Sum of Rs 50 moved, debit no 4'))
 })
+test('footer words do not hide an alert we cannot read', () => {
+  const foot = ' If this transaction was not initiated by you, call us. Regards, Axis Bank Ltd. Do not share your OTP with anyone. Credit card | Loans | Offers'
+  assert.ok(looksLikeAlert('Debit alert for your account. Transaction Amount: INR 250.00 Account Number: XXXX' + foot))
+  assert.ok(!looksLikeAlert('Transaction alert on Axis Bank Credit Card no. XXXX. Transaction Amount: INR 250.00' + foot))
+  assert.ok(!looksLikeAlert('INR 250.00 will be debited from your account tomorrow.' + foot))
+  assert.ok(!looksLikeAlert('Use OTP 1234 to approve the debit of INR 250.00.' + foot))
+})
+// wordings written from memory, not checked against a real Axis email
+test('Axis Bank wordings (no real sample)', () => {
+  const ms = Date.parse('2026-12-10T05:00:00Z'), want = { dir: 'out', amount: 250, who: 'TEST SHOP', date: '2026-12-10', rrn: '612345678901' }
+  assert.deepEqual(parseAlert('Dear Customer, We wish to inform you that INR 250.00 has been debited from your A/c no. XXXX on 10-12-2026 at 10:15:11 IST by UPI/P2M/612345678901/TEST SHOP.', ms), want)
+  assert.deepEqual(parseAlert('Here are the details of your transaction: Amount Debited: INR 250.00 Account Number: XXXX Date & Time: 10-12-26, 10:15:11 IST Transaction Info: UPI/P2M/612345678901/TEST SHOP If this transaction was not initiated by you', ms), want)
+})
 
 const odd = (a, w, d, r) => `Hello Rahul, Txn: Sum of Rs ${a} moved out as debit from no XX98765432 in favour of ${w} dated ${d} ref ${r}. Balance Rs 9,000.00`
 test('learning: a format learned from one email reads the next one', () => {

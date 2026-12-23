@@ -145,10 +145,17 @@ export function parseAlert(text, ms) {
 const toAmount = s => Math.round(parseFloat(s.replace(/,/g, '')) * 100) / 100
 
 // Is an email we could not read still worth learning? Offers, OTPs, card bills and upcoming payments are not.
+// Only the words around an amount count: many banks mention OTPs, credit cards and offers in the footer of every alert.
+const FOOTER = /\b(?:please )?(?:do not|don't|never) share\b|\b(?:always open|warm regards|regards|disclaimer|terms of use)\b/i
 export function looksLikeAlert(text) {
   const t = text.replace(/\s+/g, ' ')
-  return new RegExp(AMT, 'i').test(t) && /\b(debited|credited|withdrawn|deducted|deposited|debit|credit) ?/i.test(t) &&
-    !/\b(?:OTP|one[- ]time password|will be (?:debited|credited|deducted)|pre-?approved|offer|cashback|statement|declined|failed|credit card|loan|voucher)\b/i.test(t)
+  for (const m of t.matchAll(new RegExp(AMT, 'gi'))) {
+    const end = m.index + m[0].length
+    const near = t.slice(Math.max(0, m.index - 150), end) + t.slice(end, end + 150).split(TAIL)[0].split(FOOTER)[0]
+    if (/\b(?:debited|credited|withdrawn|deducted|deposited|debit|credit)\b/i.test(near) &&
+      !/\b(?:OTP|one[- ]time password|will be (?:debited|credited|deducted)|pre-?approved|offers?|cashback|statement|declined|failed|credit card|loans?|vouchers?)\b/i.test(near)) return true
+  }
+  return false
 }
 
 // ---- learned formats: the email's own words, with the changing parts left open ----
