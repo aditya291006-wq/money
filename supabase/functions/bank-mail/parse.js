@@ -108,6 +108,13 @@ function nameFrom(rest, isCredit, sentence) {
   const w = rest.match(new RegExp(start + '(.{1,80}?)' + STOP, 'i')) || rest.match(new RegExp(start + '(.{1,80}?)(?:\\.\\s|\\.?$)', 'i'))
   return w ? clean(w[1]) : ''
 }
+// Cash taken out at a machine or branch, or paid in, going by the sentence that reports it (not by later advice about ATM cards).
+function isCash(before, matched, rest, credit) {
+  const near = (matched + rest.split(/\.\s+(?=[A-Z])/)[0]).replace(/\bATM\s*(?:-|cum|PIN|card)\b/gi, ' ')
+  if (/\b(?:UPI|VPA|IMPS|NEFT|RTGS|cheque)\b/i.test(near)) return false
+  if (/\bcash\s+(?:deposit|withdraw|wdl)/i.test(before + near)) return true
+  return credit ? /\bdeposited\b.{0,60}\bcash\b|\bcash\b.{0,40}\bdeposited\b|\b(?:CDM|by cash|in cash)\b/i.test(near) : /\bATM\b|\bwithdrawn\b/i.test(near)
+}
 const TAIL = /Need assistance|Dear (?:Customer|Sir)|If (?:you|this|not)\b|In case|Not you|Not done by|Warm regards|Regards|Call us/i
 
 // Returns {dir, amount, who, date, rrn}, or null when this is not a completed bank account payment or credit.
@@ -131,7 +138,9 @@ export function parseAlert(text, ms) {
   if (!(amount > 0)) return null
   const rest = sentence.slice(m[0].length)
   const r = sentence.match(/(?:RRN|UPI|UTR|Ref(?:erence)?|IMPS)[^\d]{0,30}(\d{12})\b/i) || sentence.match(/\/(\d{12})\//)
-  return { dir: credit ? 'in' : 'out', amount, who: nameFrom(rest, credit, sentence), date: findDate(rest, ms), rrn: r ? r[1] : null }
+  const x = { dir: credit ? 'in' : 'out', amount, who: nameFrom(rest, credit, sentence), date: findDate(rest, ms), rrn: r ? r[1] : null }
+  if (isCash(t.slice(Math.max(0, m.index - 60), m.index), m[0], rest, credit)) x.cash = true
+  return x
 }
 const toAmount = s => Math.round(parseFloat(s.replace(/,/g, '')) * 100) / 100
 
@@ -181,7 +190,9 @@ export function readFormat(f, text, ms) {
   if (!m) return null
   const g = m.groups, amount = toAmount(g.amount)
   if (!(amount > 0)) return null
-  return { dir: f.dir, amount, who: clean(g.who || ''), date: findDate(g.date || '', ms), rrn: /^\d{12}$/.test(g.ref || '') ? g.ref : null }
+  const x = { dir: f.dir, amount, who: clean(g.who || ''), date: findDate(g.date || '', ms), rrn: /^\d{12}$/.test(g.ref || '') ? g.ref : null }
+  if (isCash('', m[0], '', f.dir === 'in')) x.cash = true
+  return x
 }
 
 // Swaps long numbers (accounts, references, phones) for made-up ones of the same length before an email is shown to the AI.
@@ -191,6 +202,7 @@ export function disguise(text, digit = () => Math.floor(Math.random() * 10)) {
 }
 
 export function typeFor(x) {
+  if (x.cash) return x.dir === 'in' ? 'cashin' : 'cashout'
   if (x.dir === 'in') return 'received'
   if (/zerodha/i.test(x.who)) return 'investment'
   return x.amount > 500 ? 'household' : 'personal'
@@ -198,7 +210,7 @@ export function typeFor(x) {
 
 // Finds an entry that already records this payment (typed by hand, or from a statement). Each entry matches once.
 export function findExisting(x, entries, used) {
-  const side = e => (e.type === 'received' ? 'in' : 'out')
+  const side = e => (e.type === 'received' || e.type === 'cashin' ? 'in' : 'out')
   const free = entries.filter(e => !used.has(e.id) && e.src !== 'mail' && side(e) === x.dir && Math.abs(Number(e.amount) - x.amount) < 0.005)
   return (x.rrn && free.find(e => (e.note || '').includes(x.rrn))) || free.find(e => e.date === x.date) ||
     // a statement can date a payment a day before or after the email does

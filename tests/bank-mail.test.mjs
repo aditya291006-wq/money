@@ -79,7 +79,32 @@ const OTHERS = [
   ['IDFC First', 'Your A/C XXXXX1234 has been debited by INR 100.00 on 21/12/2026 14:00. New balance is INR 900.00', 'out', 100, '', null],
   ['ATM', 'Rs.2,000.00 has been withdrawn from your account XX1234 at SBI ATM PUNE on 21-12-2026.', 'out', 2000, 'SBI ATM PUNE', null],
 ]
-for (const [name, text, dir, amount, who, rrn] of OTHERS) test('other banks: ' + name, () => assert.deepEqual(parseAlert('Dear Customer, ' + text, at), { dir, amount, who, date: '2026-12-21', rrn }))
+for (const [name, text, dir, amount, who, rrn] of OTHERS) test('other banks: ' + name, () => assert.deepEqual(parseAlert('Dear Customer, ' + text, at), { dir, amount, who, date: '2026-12-21', rrn, ...(name === 'ATM' && { cash: true }) }))
+
+// Made-up wordings: no real cash email has been seen yet.
+const CASH = [
+  ['Rs.2,000.00 has been withdrawn from your account XX1234 at SBI ATM PUNE on 21-12-2026.', 'cashout', 2000],
+  ['Your account XX1234 has been debited with Rs.1,500.00 on 21-12-2026 for ATM withdrawal at MG ROAD.', 'cashout', 1500],
+  ['Cash withdrawal alert: Rs.500.00 has been debited from your A/c XX1234 on 21-12-2026.', 'cashout', 500],
+  ['Rs.4,000.00 has been deposited in your account XX1234 by cash on 21-12-2026.', 'cashin', 4000],
+  ['Your account XX1234 has been credited with Rs.3,000.00 on 21-12-2026 towards cash deposit at PUNE branch.', 'cashin', 3000],
+  ['Rs.2,500.00 has been credited to your account XX1234 through Cash Deposit Machine on 21-12-2026.', 'cashin', 2500],
+]
+for (const [text, type, amount] of CASH) test('cash: ' + text.slice(0, 60), () => {
+  const x = parseAlert('Dear Customer, ' + text + ' Never share your ATM PIN.', at); assert.equal(x.amount, amount); assert.equal(typeFor(x), type)
+})
+test('not cash: payments that only mention cash or an ATM card', () => {
+  for (const [t, type] of [
+    ['Rs.900.00 has been debited from your account XX1234 to VPA cashew@ybl (CASHEW ATM STORES) on 21-12-26. Your UPI transaction reference number is 635500000011.', 'household'],
+    ['Rs.90.00 has been debited from your account XX1234 to VPA shop@ybl on 21-12-26. To block your card visit any ATM.', 'personal'],
+    ['Thank you for using your HDFC Bank ATM cum Debit Card ending 1234 for Rs 499.00 at BIG BAZAAR on 21-12-2026 14:00:00.', 'personal'],
+    ['Rs.700.00 has been deposited in your account XX1234 through NEFT from EMPLOYER on 21-12-2026.', 'received'],
+  ]) { const x = parseAlert('Dear Customer, ' + t, at); assert.ok(x, t); assert.equal(typeFor(x), type, t) }
+})
+test('cash: a deposit typed by hand is not added twice', () => {
+  const x = parseAlert('Rs.4,000.00 has been deposited in your account XX1234 by cash on 21-12-2026.', at)
+  assert.equal(findExisting(x, [{ id: 'a', type: 'cashin', amount: 4000, date: '2026-12-21', note: '' }], new Set()).id, 'a')
+})
 test('adverts are not payments', () => {
   for (const t of ['Loan offer Rs 5000 credited fast', 'Get Rs.500 credited to your account when you open an FD', 'Rs.500 cashback is credited to your account once you spend Rs.5,000', 'Loans up to Rs 5,00,000 is credited to your account in minutes', 'Rs.100 is credited for every friend']) assert.equal(parseAlert(t, at), null, t)
 })
