@@ -103,7 +103,7 @@ const SHAPES = shapes(AMT)
 // Dirham accounts read both currencies, and also the way banks in the Emirates word card payments
 // (from published samples, not from a real email to this app).
 const SHAPES_AED = (AMT => [...shapes(AMT),
-  [new RegExp('\\b(?:purchase|payment|transaction) of\\s+' + AMT + '.{0,40}?\\scard\\b', 'i'), 1, () => false],
+  [new RegExp('\\b(?:purchase|payment|transaction|withdrawal) of\\s+' + AMT + '.{0,60}?\\scard\\b', 'i'), 1, () => false],
   [new RegExp('\\bcard\\b.{0,40}?\\s(?:has been|was|is) used for\\s+(?:an? (?:purchase|payment|transaction) of\\s+)?' + AMT, 'i'), 1, () => false],
   [new RegExp('\\byou have withdrawn\\s+' + AMT, 'i'), 1, () => false],
 ])(CUR_AED + AMOUNT)
@@ -141,7 +141,20 @@ const CARDS = [
   /\bcredit card\s+\S+\s+has been used for a transaction of\s+(?<cur>[A-Z]{3}|Rs\.?|₹)\s*(?<amount>[\d,]+(?:\.\d+)?)\s+on\s+(?<date>.{6,14}?)\s+at\s+[\d:]+\s*\.?\s*Info\s*:\s*(?<who>.{1,80}?)\s*(?:\.?\s+(?:The\s+)?Available\b|\.\s|\.?$)/i,
   /\bcredit card transaction\b.{0,60}?\btransaction amount\s*:?\s*(?<cur>[A-Z]{3}|Rs\.?|₹)\s*(?<amount>[\d,]+(?:\.\d+)?)\s+merchant name\s*:?\s*(?<who>.{1,80}?)\s+(?:axis bank )?credit card no\b.{0,40}?\bdate\s*&\s*time\s*:?\s*(?<date>[\d\/-]{6,10})/i,
 ]
+// Money put back on the card, so the spend it undoes does not lower the balance for good. From published Axis and ICICI emails.
+const REFUNDS = [
+  /\btransaction amount\s*:?\s*(?<cur>[A-Z]{3}|Rs\.?|₹)\s*(?<amount>[\d,]+(?:\.\d+)?)\s+merchant name\s*:?\s*(?<who>.{1,80}?)\s+(?:axis bank )?credit card no\b.{0,40}?\bdate\s*&\s*time\s*:?\s*(?<date>[\d\/-]{6,10}).{0,60}?\btransaction status\s*:?\s*reversed\b/i,
+  /\bmerchant credit refund on your ICICI Bank Credit Card \S+ for\s+(?<cur>[A-Z]{3}|Rs\.?|₹)\s*(?<amount>[\d,]+(?:\.\d+)?) on (?<date>.{6,20}?) from (?<who>.{1,80}?)(?:\.\s|\.?$)/i,
+  /\breversal of\s+(?<cur>[A-Z]{3}|Rs\.?|₹)\s*(?<amount>[\d,]+(?:\.\d+)?) has been done on your ICICI Bank (?<who>Credit Card) \S+ on (?<date>.{6,20}?)(?:\.\s|\.?$)/i,
+]
 function cardSpend(t, ms) {
+  for (const re of REFUNDS) {
+    const m = t.match(re)
+    if (!m) continue
+    const { cur, amount, who, date } = m.groups, code = /^(?:rs|₹|inr)/i.test(cur) ? 'INR' : cur.toUpperCase(), n = toAmount(amount)
+    if (!(n > 0) || !/^(?:INR|AED)$/.test(code)) return null
+    return { dir: 'in', amount: n, who: 'Refund: ' + clean(who), date: findDate(date, ms), rrn: null, ...(code === 'AED' && { cur: 'AED' }) }
+  }
   for (const re of CARDS) {
     const m = t.match(re)
     if (!m || /\b(?:declined|failed|unsuccessful|reversed|refund(?:ed)?)\b/i.test(t.slice(Math.max(0, m.index - 150), m.index) + m[0])) continue
@@ -171,7 +184,7 @@ const BANK_WORDS = [
   ['out', `made an online (?:(?:IMPS|NEFT|RTGS|ICICI fund transfer) )?payment of ${RS} towards ${WHO} (?:${ON} )?from your (?:ICICI Bank )?(?:Savings |Current )?Account \\S+(?:\\s+${ON})?\\.\\s+The Transaction ID is ${REF}`],
   ['out', `made a payment of ${RS} using iMobile towards ${WHO} from your Account \\S+`],
   ['', `\\bAccount \\S+ has been ${WAY} with ${RS} ${ON}\\.\\s*(?:The Available Balance is \\S+ [\\d,.]+\\s+)?Info\\s*:\\s*${INFO}`],
-  ['out', `purchase of ${RS} has been made using your Debit Card linked to .{0,30}?Account \\S+ ${ON}\\.\\s*Info\\s*:\\s*${INFO}`],
+  ['out', `(?:purchase|withdrawal) of ${RS} has been made .{0,40}?using your Debit Card linked to .{0,30}?Account \\S+ ${ON}\\.\\s*Info\\s*:\\s*${INFO}`],
   // Kotak and Kotak 811, REAL
   ['out', `${RS} has been debited from your Account No\\.? \\S+ ${ON} through Kotak Mahindra Payment Gateway vide Ref No\\.? ${REF} against merchant ${WHO}(?:\\.\\s|\\.?$)`],
   ['in', `received a UPI Credit in your Kotak A/c.{0,80}?Date\\s*:.{5,20}?Amount\\s*:\\s*${RS} Sender\\s*:\\s*${WHO} UPI Reference Number(?: \\(RRN\\))?\\s*:\\s*${REF}`],

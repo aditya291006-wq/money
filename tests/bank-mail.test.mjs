@@ -306,3 +306,23 @@ test('co-operative banks are trusted on their own domains only', () => {
   assert.equal(bankName(fromBank(h('cbsalerts.sbi@alerts.sbi.bank.in'))), 'SBI')
   assert.equal(fromBank(h('x@saraswatbank.co.in.evil.example')), null)
 })
+
+test('dirham accounts: a reversed card spend comes back, in a rupee account it is ignored', () => {
+  const rows = [
+    ['Transaction Amount: AED 45 Merchant Name: TEST RIDES Axis Bank Credit Card No. XX1234 Date & Time: 21-12-26, 18:22:10 IST Transaction Status: REVERSED', 45, 'Refund: TEST RIDES', 'AED'],
+    ['We have received merchant credit refund on your ICICI Bank Credit Card XX1234 for INR 438.96 on December 21, 2026 from TEST PAY. We wish', 438.96, 'Refund: TEST PAY', undefined],
+    ['We wish to inform you that the reversal of AED 18.53 has been done on your ICICI Bank Credit Card XX1234 on December 21, 2026. For any', 18.53, 'Refund: Credit Card', 'AED'],
+  ]
+  for (const [t, amount, who, cur] of rows) {
+    const x = parseAlert('Dear Customer, ' + t, at, true)
+    assert.deepEqual([x.dir, x.amount, x.who, x.date, x.cur], ['in', amount, who, D21, cur])
+    assert.equal(parseAlert('Dear Customer, ' + t, at), null)
+  }
+})
+// guess: the withdrawal twin of ICICI's published debit card email
+test('ICICI debit card used at a machine', () => {
+  const t = c => `Dear Customer, Cash withdrawal of ${c} 200.00 has been made at an ATM using your Debit Card linked to ICICI Bank Account XX123 on 21-Dec-26. Info: ATM*TEST ROAD .The available balance in your account is INR 48,210.55.`
+  const a = parseAlert(t('INR'), at), b = parseAlert(t('AED'), at, true)
+  assert.deepEqual([a.dir, a.amount, a.date, a.cash], ['out', 200, D21, true])
+  assert.deepEqual([b.dir, b.amount, b.date, b.cash, b.cur], ['out', 200, D21, true, 'AED'])
+})
