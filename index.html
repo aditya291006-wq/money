@@ -14,11 +14,15 @@
 <meta name="claude:search" content="A simple personal money tracker. Bank payments arrive from bank emails or a statement and are sorted into Personal, Household and your own categories. See the balance in hand, a calendar, search, monthly history, insights and spending limits. Also called a pocket money or expense diary.">
 <script>if("serviceWorker" in navigator){var _had=!!navigator.serviceWorker.controller,_rl=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(_had&&!_rl){_rl=true;location.reload()}});addEventListener("load",function(){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){r.update()}).catch(function(){})})}</script>
 <script>(function(){var r=document.documentElement,c,m;try{c=localStorage.getItem("mt-look");m=localStorage.getItem("mt-mode")}catch(e){}r.dataset.c=/^(blue|green|red)$/.test(c)?c:"blue";r.dataset.theme=m==="light"?"light":"dark"})()</script>
+<link rel="preload" href="lib/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="lib/fraunces-rupee.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+@font-face{font-family:Fraunces;font-weight:400 800;font-display:swap;src:url(lib/fraunces-rupee.woff2) format("woff2");unicode-range:U+20B9}
+@font-face{font-family:Fraunces;font-weight:400 800;font-display:swap;src:url(lib/fraunces.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+2212}
 @font-face{font-family:Inter;font-weight:400 800;font-display:swap;src:url(lib/inter-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4}
 @font-face{font-family:Inter;font-weight:400 800;font-display:swap;src:url(lib/inter.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212}
 /* three themes, each with a dark and a day version */
-:root{--g:#a3d49b;--b:#9cc3e6;--o:#f0b48c;--y:#efd27e;--p:#e4abc3;--t:#98d3ca;--tk:#101410;--serif:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+:root{--g:#a3d49b;--b:#9cc3e6;--o:#f0b48c;--y:#efd27e;--p:#e4abc3;--t:#98d3ca;--tk:#101410;--serif:Fraunces,Georgia,serif;--text:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 color-scheme:dark;--in:#6fe39a;--bad:#ff8b9d;--warn:#f0b48c;
 --bg:#0b1b3a;--card:#14294f;--ink:#e8eefb;--mute:#a9b8d8;--line:#2a4373;--deep:#2f62bd;--ondeep:#fff;--acc:#93bbff;--h1:#1f4a9c;--h2:#2f6ac6;--hink:#fff;--hneg:#ffe6e9}
 [data-theme=light]{color-scheme:light;--in:#147a3a;--bad:#c4183c;--warn:#9a4a12;
@@ -31,7 +35,7 @@ color-scheme:dark;--in:#6fe39a;--bad:#ff8b9d;--warn:#f0b48c;
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none;background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--serif);-webkit-font-smoothing:antialiased;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--text);-webkit-font-smoothing:antialiased;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 body.noscroll{overflow:hidden}
 button,input{font:inherit;color:inherit}
 button,label,a.pill{cursor:pointer;touch-action:manipulation}
@@ -57,9 +61,9 @@ p{margin:0}
 .day{display:flex;justify-content:space-between;font-size:14px;color:var(--mute);font-weight:600;margin:16px 4px 6px}
 .ents{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .ent{display:flex;width:100%;align-items:center;gap:8px;text-align:left;border:0;border-top:1px solid var(--line);background:none;color:inherit;text-decoration:none;padding:11px 14px;min-height:58px}
-.ent:first-child{border-top:0}.ent i{flex:none;margin:0 4px 0 0;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font:800 17px var(--serif);color:var(--tk);background:var(--k)}
+.ent:first-child{border-top:0}.ent i{flex:none;margin:0 4px 0 0;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font:800 17px var(--text);color:var(--tk);background:var(--k)}
 .ent>span{flex:1;font-weight:600;overflow-wrap:anywhere}.ent small{display:block;font-weight:400;font-size:13px;color:var(--mute)}.ent .go2{font-size:22px;font-weight:700}.amt{font-weight:700}.pos{color:var(--in)}
-.mn{display:flex;align-items:center;justify-content:space-between;margin:12px 0}.mn b{font:700 18px var(--serif)}
+.mn{display:flex;align-items:center;justify-content:space-between;margin:12px 0}.mn b{font:700 18px var(--text)}
 .sq,.ib{flex:none;width:44px;height:44px;border:1px solid var(--line);background:var(--card);border-radius:14px;font-size:20px;padding:0}
 .back{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:3px;margin:12px 0}
