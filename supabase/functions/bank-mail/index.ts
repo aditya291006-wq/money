@@ -2,7 +2,7 @@
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same Google client the app's sign-in uses),
 // and optionally ANTHROPIC_API_KEY, which lets it learn alert formats it has not seen (learn.ts).
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { bankName, bodyText, findExisting, fromBank, istDate, looksLikeAlert, parseAlert, QUERY, statementDays, readFormat, typeFor } from './parse.js'
+import { bankName, bodyText, findExisting, fromBank, istDate, looksLikeAlert, parseAlert, QUERY, QUERY_AED, rateOn, readFormat, statementDays, toAed, typeFor } from './parse.js'
 import { canLearn, learnFormat } from './learn.ts'
 
 const APP = 'https://money-eta-topaz.vercel.app'
@@ -55,15 +55,28 @@ type Format = { domain: string; dir: 'in' | 'out'; pattern: string }
 async function formats(domains: string[]): Promise<Format[]> {
   return domains.length ? must(await db.from('mail_formats').select('domain, dir, pattern').eq('ok', true).in('domain', domains)) as Format[] : []
 }
-const read = (known: Format[], domain: string, text: string, ms: number) => {
+const read = (known: Format[], domain: string, text: string, ms: number, aed: boolean) => {
   for (const f of known) if (f.domain === domain) { const x = readFormat(f, text, ms); if (x) return x }
-  return parseAlert(text, ms)
+  return parseAlert(text, ms, aed)
 }
 
-// Only rupee alerts from Indian banks can be read, so they are never added to an account kept in another currency.
-async function isPaused(uid: string) {
-  const s = must(await db.from('user_settings').select('currency').eq('user_id', uid).maybeSingle())
-  return !!s && s.currency !== 'INR'
+// Is this account kept in dirhams? Rupee payments are then converted before they are added.
+async function inAed(uid: string) {
+  return must(await db.from('user_settings').select('currency').eq('user_id', uid).maybeSingle())?.currency === 'AED'
+}
+// Rupees for one dirham, day by day. Without a rate nothing is added, and the same emails are read again next time.
+async function aedRates(first: string): Promise<{ date: string; rate: number }[]> {
+  const from = new Date(Date.parse(first) - 10 * 864e5).toISOString().slice(0, 10)
+  try {
+    const r = await fetch(`https://api.frankfurter.dev/v2/rates?from=${from}&base=AED&quotes=INR`, { signal: AbortSignal.timeout(15e3) })
+    if (!r.ok) throw new Error('status ' + r.status)
+    const rows = (await r.json()).filter((x: { quote: string; rate: number }) => x.quote === 'INR' && x.rate > 5 && x.rate < 100)
+    if (!rows.length) throw new Error('no rates')
+    return rows.sort((a: { date: string }, b: { date: string }) => a.date < b.date ? -1 : 1)
+  } catch (e) {
+    console.error('rates', String(e))
+    throw new Fail('Couldn’t get the exchange rate, so no bank emails were added. The app will try again.')
+  }
 }
 
 async function learnsLeft(uid: string) {
@@ -72,13 +85,13 @@ async function learnsLeft(uid: string) {
 }
 
 async function status(uid: string) {
-  const link = await getLink(uid), paused = await isPaused(uid)
+  const link = await getLink(uid)
   const waiting = link ? must(await db.from('mail_seen').select('subject, received_at, domain, tries').eq('user_id', uid).eq('result', 'unread').order('received_at', { ascending: false }).limit(200))! : []
   const next = waiting.find(r => r.domain && r.tries < 1)
   return {
-    allowed: true, paused, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync,
+    allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync,
     unread: waiting.slice(0, 5).map(r => ({ subject: r.subject, received_at: r.received_at, bank: r.domain ? bankName(r.domain) : null })),
-    learn: !paused && next && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
+    learn: next && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
   }
 }
 
@@ -89,13 +102,13 @@ async function access(link: { token_enc: string }) {
 // Works out one unread email's format with AI, saves it for everyone at that bank, and lets the next sync read those emails.
 async function learn(uid: string) {
   const link = await getLink(uid)
-  if (!link || await isPaused(uid) || !canLearn() || !(await learnsLeft(uid))) return { learned: false, ...(await status(uid)) }
+  if (!link || !canLearn() || !(await learnsLeft(uid))) return { learned: false, ...(await status(uid)) }
   const rows = must(await db.from('mail_seen').select('msg_id, domain').eq('user_id', uid).eq('result', 'unread').lt('tries', 1).order('received_at', { ascending: false }).limit(20))!
   const row = rows.find(r => r.domain)
   if (!row) return { learned: false, ...(await status(uid)) }
   const m = await gmail(`messages/${row.msg_id}?format=full`, await access(link))
   const text = bodyText(m.payload), ms = Number(m.internalDate)
-  let learned = !!read(await formats([row.domain]), row.domain, text, ms) // a friend's email may have taught it already
+  let learned = !!read(await formats([row.domain]), row.domain, text, ms, await inAed(uid)) // a friend's email may have taught it already
   if (!learned) {
     const got = await learnFormat(text, ms)
     must(await db.from('mail_formats').insert({ user_id: uid, domain: row.domain, ok: got.kind === 'format', dir: got.kind === 'format' ? got.dir : null, pattern: got.kind === 'format' ? got.pattern : null, note: got.kind }))
@@ -145,7 +158,7 @@ async function disconnect(uid: string) {
 async function sync(uid: string) {
   const link = await getLink(uid)
   if (!link) throw new Fail('Gmail is not connected.')
-  if (await isPaused(uid)) return { added: [], more: false, ...(await status(uid)) }
+  const aed = await inAed(uid)
   const startedAt = new Date().toISOString()
   let token: string
   try { token = await access(link) }
@@ -157,7 +170,7 @@ async function sync(uid: string) {
 
   // look back 3 days before the last check so a late email is not missed
   const from = Math.max(Date.parse(link.since + 'T00:00:00+05:30'), link.last_sync ? Date.parse(link.last_sync) - 3 * 864e5 : 0)
-  const ids = await listIds(`${QUERY} after:${Math.floor(from / 1000)}`, token)
+  const ids = await listIds(`${aed ? QUERY_AED : QUERY} after:${Math.floor(from / 1000)}`, token)
 
   const seen = new Set<string>()
   for (let i = 0; i < ids.length; i += 100) must(await db.from('mail_seen').select('msg_id').eq('user_id', uid).in('msg_id', ids.slice(i, i + 100)))!.forEach(r => seen.add(r.msg_id))
@@ -172,27 +185,31 @@ async function sync(uid: string) {
     const existing = must(await db.from('entries').select('id,type,amount,date,note,src').eq('user_id', uid).eq('deleted', false).gte('date', istDate(from - 7 * 864e5)).limit(1000))!
     const done = must(await db.from('mail_seen').select('entry_id').eq('user_id', uid).eq('result', 'matched').limit(1000))!
     const used = new Set<string>(done.map(r => r.entry_id))
-    const mails = msgs.map(m => { const headers = m.payload?.headers ?? []; return { m, headers, ms: Number(m.internalDate), domain: fromBank(headers) as string | null } })
+    const mails = msgs.map(m => { const headers = m.payload?.headers ?? []; return { m, headers, ms: Number(m.internalDate), domain: fromBank(headers, aed) as string | null } })
     const known = await formats([...new Set(mails.map(x => x.domain).filter(Boolean))] as string[])
     const covered = statementDays(existing)
     const rows = new Map<string, Record<string, unknown>>(), log = []
+    const rates = aed ? await aedRates(istDate(from)) : []
     for (const { m, headers, ms, domain } of mails) {
       const rec = { user_id: uid, msg_id: m.id, received_at: new Date(ms).toISOString(), result: 'ignored', entry_id: null as string | null, subject: null as string | null, domain }
       log.push(rec)
-      const text = bodyText(m.payload), x = domain ? read(known, domain, text, ms) : null
-      if (!x) {
-        if (!looksLikeAlert(text)) continue // offers, OTPs, card bills
+      const text = bodyText(m.payload), got = domain ? read(known, domain, text, ms, aed) : null
+      if (!got) {
+        if (!looksLikeAlert(text, aed)) continue // offers, OTPs, card bills
         rec.result = 'unread'
         rec.subject = (domain ? '' : 'Not confirmed as a bank: ') + String(headers.find((h: { name: string }) => h.name.toLowerCase() === 'subject')?.value ?? '').replace(/\d{3,}/g, '…').slice(0, 120)
         continue
       }
-      if (x.date < link.since) continue
+      if (got.date < link.since) continue
+      const x = aed ? toAed(got, rates) : got
       const hit = findExisting(x, existing, used)
       if (hit) { used.add(hit.id); rec.result = 'matched'; rec.entry_id = hit.id; continue }
       if (covered.has(x.date)) continue // the statement has that whole day, so this was left out or deleted on purpose
+      // the ₹500 guess goes by the rupee value, whichever currency the alert was in
+      const type = typeFor(got.cur === 'AED' ? { ...got, amount: got.amount * rateOn(rates, got.date)! } : got)
       const id = x.rrn ? 'm-' + x.rrn : 'm-g' + m.id
       rec.result = 'added'; rec.entry_id = id
-      if (!rows.has(id)) rows.set(id, { user_id: uid, id, type: typeFor(x), amount: x.amount, date: x.date, ts: rec.received_at, note: x.who, src: 'mail' })
+      if (!rows.has(id)) rows.set(id, { user_id: uid, id, type, amount: x.amount, date: x.date, ts: rec.received_at, note: x.who, src: 'mail', ...(x.memo ? { memo: x.memo } : {}) })
     }
     // ignoreDuplicates: an entry the user already edited or deleted is never brought back
     if (rows.size) added.push(...must(await db.from('entries').upsert([...rows.values()], { onConflict: 'user_id,id', ignoreDuplicates: true }).select('id'))!.map(r => r.id))

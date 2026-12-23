@@ -9,10 +9,17 @@ const BANKS = {
   'rblbank.com': 'RBL Bank', 'bandhanbank.com': 'Bandhan Bank', 'bankofindia.co.in': 'Bank of India', 'indianbank.co.in': 'Indian Bank',
   'dbs.com': 'DBS', 'sc.com': 'Standard Chartered', 'hsbc.co.in': 'HSBC',
 }
+// Banks in the Emirates, looked for only in accounts kept in dirhams
+const UAE = {
+  'emiratesnbd.com': 'Emirates NBD', 'emiratesislamic.ae': 'Emirates Islamic', 'adcb.com': 'ADCB', 'bankfab.com': 'FAB', 'mashreq.com': 'Mashreq', 'mashreqbank.com': 'Mashreq',
+  'dib.ae': 'Dubai Islamic Bank', 'adib.ae': 'ADIB', 'adib.com': 'ADIB', 'rakbank.ae': 'RAKBANK', 'cbd.ae': 'CBD', 'hsbc.ae': 'HSBC',
+}
 const BANK_IN = ['kotak', 'hdfcbank', 'icici', 'axis', 'sbi', 'yes', 'idfcfirst', 'indusind', 'federal', 'pnb', 'bankofbaroda', 'canarabank', 'unionbankofindia', 'idbi', 'au', 'rbl', 'bandhan', 'bankofindia', 'indianbank']
 // Gmail search for likely alerts. parseAlert and fromBank make the real decision.
 const FROM = `from:(bank.in OR ${BANK_IN.map(b => b + '.bank.in').join(' OR ')} OR ${Object.keys(BANKS).join(' OR ')})`
 export const QUERY = FROM + ' {debited credited withdrawn deducted deposited "has a debit" "has a credit" "has credit" "debit card"}'
+
+export const QUERY_AED = QUERY.replace(')', ' OR ' + Object.keys(UAE).join(' OR ') + ')').replace('{', '{purchase ')
 
 const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }
 const pad = n => String(n).padStart(2, '0')
@@ -44,17 +51,17 @@ export function bodyText(payload) {
 }
 
 // The bank's domain when the mail really came from a bank (Gmail's own DMARC check passed), otherwise null.
-export function fromBank(headers) {
+export function fromBank(headers, aed = false) {
   const get = n => (headers.find(h => h.name.toLowerCase() === n) || {}).value || ''
   const from = get('from'), m = from.match(/<([^<>]+)>\s*$/), addr = (m ? m[1] : from).trim().toLowerCase()
   const auth = get('authentication-results')
   if (!/^[^\s@]+@[a-z0-9.-]+$/.test(addr) || !/^\s*mx\.google\.com\s*;/i.test(auth) || !/\bdmarc=pass\b/i.test(auth)) return null
   const host = addr.split('@')[1], own = host.match(/(?:^|\.)([a-z0-9-]+\.bank\.in)$/)
   if (own) return own[1]
-  return Object.keys(BANKS).find(d => host === d || host.endsWith('.' + d)) || null
+  return Object.keys(aed ? { ...BANKS, ...UAE } : BANKS).find(d => host === d || host.endsWith('.' + d)) || null
 }
 export function bankName(domain) {
-  if (BANKS[domain]) return BANKS[domain]
+  if (BANKS[domain] || UAE[domain]) return BANKS[domain] || UAE[domain]
   const n = domain.split('.')[0]
   const old = Object.keys(BANKS).find(d => d.startsWith(n))
   return old ? BANKS[old] : n.length <= 4 ? n.toUpperCase() : n[0].toUpperCase() + n.slice(1)
@@ -77,12 +84,13 @@ const clean = s => s.replace(/\b[x*]*\d{9,}\b(?!@)/gi, ' ').replace(/\s+/g, ' ')
 const STOP = '\\s+(?:(?:under|via|through|using|on\\s+(?:\\d+|[a-z]{3}\\s+\\d+)|at\\s+\\d+|UPI\\s+(?:Ref|transaction)|with\\s+(?:UPI|Ref)|Ref|Info|Available|Avl)\\b|\\()'
 export const AMOUNT = '([\\d,]+(?:\\.\\d{1,2})?)'
 const CUR = '(?:Rs\\.?|INR\\.?|₹)\\s*', AMT = CUR + AMOUNT
+const CUR_AED = '(?:(?:\\b(?:Rs|INR|AED|Dhs?)\\.?)|₹|د\\.إ)\\s*', IS_AED = /(?:\b(?:AED|Dhs?)\.?|د\.إ)\s*[\d,]/i
 const ACC = '(?:account|a/c|acct|ac)\\b'
 const OUT = 'debited|deducted|withdrawn', IN = 'credited|deposited'
 const DONE = `(?:has been|have been|is|was|has)\\s+(?:successfully\\s+)?(${OUT}|${IN})\\b`
 const isIn = v => /^(credit|deposit)/i.test(v)
 // Each reads one common way Indian banks word a finished transaction.
-const SHAPES = [
+const shapes = AMT => [
   [new RegExp(AMT + '\\s*(?:/-)?\\s+' + DONE, 'i'), 1, m => isIn(m[2])],
   [new RegExp(ACC + '.{0,60}?\\s' + DONE + '\\s+(?:(?:with|by|for|of)\\s+)?(?:an? (?:amount|sum) of\\s+)?' + AMT, 'i'), 2, m => isIn(m[1])],
   [new RegExp(`amount\\s+(${OUT}|${IN})\\s*:?\\s*` + AMT, 'i'), 2, m => isIn(m[1])],
@@ -90,6 +98,14 @@ const SHAPES = [
   [new RegExp('using your\\b.{0,40}?debit card\\b.{0,30}?\\sfor\\s+' + AMT, 'i'), 1, () => false],
 ]
 const NOT_DONE = /\b(?:will be|shall be|to be|declined|failed|unsuccessful|(?:not|n't)(?: been| be)?|if|requested|due)\s*(?:successfully\s*)?$|\b(?:declined|failed|unsuccessful)\b/i
+const SHAPES = shapes(AMT)
+// Dirham accounts read both currencies, and also the way banks in the Emirates word card payments
+// (from published samples, not from a real email to this app).
+const SHAPES_AED = (AMT => [...shapes(AMT),
+  [new RegExp('\\b(?:purchase|payment|transaction) of\\s+' + AMT + '.{0,40}?\\scard\\b', 'i'), 1, () => false],
+  [new RegExp('\\bcard\\b.{0,40}?\\s(?:has been|was|is) used for\\s+(?:an? (?:purchase|payment|transaction) of\\s+)?' + AMT, 'i'), 1, () => false],
+  [new RegExp('\\byou have withdrawn\\s+' + AMT, 'i'), 1, () => false],
+])(CUR_AED + AMOUNT)
 
 function nameFrom(rest, isCredit, sentence) {
   // UPI address, often with the person's name after it: "VPA abc@bank NAME on ..." or "VPA abc@bank (NAME)"
@@ -118,10 +134,11 @@ function isCash(before, matched, rest, credit) {
 const TAIL = /Need assistance|Dear (?:Customer|Sir)|If (?:you|this|not)\b|In case|Not you|Not done by|Warm regards|Regards|Call us/i
 
 // Returns {dir, amount, who, date, rrn}, or null when this is not a completed bank account payment or credit.
-export function parseAlert(text, ms) {
+// aed: the account is kept in dirhams, so dirham alerts are read too, and those come back with cur 'AED'.
+export function parseAlert(text, ms, aed = false) {
   const t = text.replace(/\s+/g, ' ')
   let best = null
-  for (const [re, at, credit] of SHAPES) {
+  for (const [re, at, credit] of aed ? SHAPES_AED : SHAPES) {
     const m = t.match(re)
     if (!m || (best && best.m.index <= m.index)) continue
     if (NOT_DONE.test(t.slice(Math.max(0, m.index - 40), m.index).trimEnd()) || /\b(?:not|will|shall)\b/i.test(m[0])) continue
@@ -132,13 +149,14 @@ export function parseAlert(text, ms) {
   const sentence = t.slice(m.index, m.index + m[0].length) + t.slice(m.index + m[0].length, m.index + 420).split(TAIL)[0]
   if (/credit card|\b(?:declined|failed|unsuccessful)\b/i.test(sentence)) return null
   // adverts also say money "is credited": a real alert names the account or card, and sets no conditions
-  if (!new RegExp(ACC + '|debit card', 'i').test(t.slice(Math.max(0, m.index - 120), m.index) + sentence)) return null
+  if (!new RegExp(ACC + (aed ? '|\\bcard\\b' : '|debit card'), 'i').test(t.slice(Math.max(0, m.index - 120), m.index) + sentence)) return null
   if (/\b(?:when|once|after) you\b|\beligible\b|\bT&C|\bterms and conditions|\boffer\b|\bloans?\b|\bup ?to\s+(?:Rs|INR|₹)/i.test(t.slice(Math.max(0, m.index - 60), m.index).trimEnd() + ' ' + sentence)) return null
   const amount = toAmount(best.amount)
   if (!(amount > 0)) return null
   const rest = sentence.slice(m[0].length)
   const r = sentence.match(/(?:RRN|UPI|UTR|Ref(?:erence)?|IMPS)[^\d]{0,30}(\d{12})\b/i) || sentence.match(/\/(\d{12})\//)
-  const x = { dir: credit ? 'in' : 'out', amount, who: nameFrom(rest, credit, sentence), date: findDate(rest, ms), rrn: r ? r[1] : null }
+  const x = { dir: credit ? 'in' : 'out', amount, who: nameFrom(aed ? rest.split(/\.\s+(?:Your\s+)?(?:Avl|Available)\b/i)[0] : rest, credit, sentence), date: findDate(rest, ms), rrn: r ? r[1] : null }
+  if (aed && IS_AED.test(m[0])) x.cur = 'AED'
   if (isCash(t.slice(Math.max(0, m.index - 60), m.index), m[0], rest, credit)) x.cash = true
   return x
 }
@@ -147,9 +165,9 @@ const toAmount = s => Math.round(parseFloat(s.replace(/,/g, '')) * 100) / 100
 // Is an email we could not read still worth learning? Offers, OTPs, card bills and upcoming payments are not.
 // Only the words around an amount count: many banks mention OTPs, credit cards and offers in the footer of every alert.
 const FOOTER = /\b(?:please )?(?:do not|don't|never) share\b|\b(?:always open|warm regards|regards|disclaimer|terms of use)\b/i
-export function looksLikeAlert(text) {
+export function looksLikeAlert(text, aed = false) {
   const t = text.replace(/\s+/g, ' ')
-  for (const m of t.matchAll(new RegExp(AMT, 'gi'))) {
+  for (const m of t.matchAll(new RegExp(aed ? CUR_AED + AMOUNT : AMT, 'gi'))) {
     const end = m.index + m[0].length
     const near = t.slice(Math.max(0, m.index - 150), end) + t.slice(end, end + 150).split(TAIL)[0].split(FOOTER)[0]
     if (/\b(?:debited|credited|withdrawn|deducted|deposited|debit|credit)\b/i.test(near) &&
@@ -215,10 +233,23 @@ export function typeFor(x) {
   return x.amount > 500 ? 'household' : 'personal'
 }
 
+// Rates: [{date, rate}] with rupees for one dirham, oldest first. The day's own rate, or the last one before it (weekends, holidays).
+export function rateOn(rates, date) {
+  const r = rates.filter(r => r.date <= date).pop() || rates[0]
+  return r ? r.rate : null
+}
+// The same payment in dirhams. A rupee one is converted, and keeps what the bank said in memo.
+export function toAed(x, rates) {
+  if (x.cur === 'AED') return x
+  return { ...x, cur: 'AED', amount: Math.max(0.01, Math.round(x.amount / rateOn(rates, x.date) * 100) / 100), memo: '₹' + x.amount.toLocaleString('en-IN') }
+}
+
 // Finds an entry that already records this payment (typed by hand, or from a statement). Each entry matches once.
+// A converted amount rarely equals what someone typed, so 2% either way counts as the same.
 export function findExisting(x, entries, used) {
+  const near = x.memo ? x.amount * 0.02 : 0.005
   const side = e => (e.type === 'received' || e.type === 'cashin' ? 'in' : 'out')
-  const free = entries.filter(e => !used.has(e.id) && e.src !== 'mail' && side(e) === x.dir && Math.abs(Number(e.amount) - x.amount) < 0.005)
+  const free = entries.filter(e => !used.has(e.id) && e.src !== 'mail' && side(e) === x.dir && Math.abs(Number(e.amount) - x.amount) < near)
   return (x.rrn && free.find(e => (e.note || '').includes(x.rrn))) || free.find(e => e.date === x.date) ||
     // a statement can date a payment a day before or after the email does
     free.find(e => e.src === 'stmt' && Math.abs(Date.parse(e.date) - Date.parse(x.date)) <= 864e5) || null

@@ -374,8 +374,7 @@ p{margin:0}
   }
   function drawMailLine(){
     var m=mailState,L=$('mailLine');L.textContent='';L.hidden=!m||!m.allowed;if(L.hidden)return;
-    if(m.paused)L.textContent='Bank emails are off while the app is in dirhams.';
-    else if(!m.connected||m.expired){L.appendChild(document.createTextNode(m.expired?'Google ended the link to your bank emails.':'Bank emails aren’t connected yet.'));var b=el('button',null,m.expired?'Connect again':'Connect');b.dataset.v='mail';L.appendChild(b)}
+    if(!m.connected||m.expired){L.appendChild(document.createTextNode(m.expired?'Google ended the link to your bank emails.':'Bank emails aren’t connected yet.'));var b=el('button',null,m.expired?'Connect again':'Connect');b.dataset.v='mail';L.appendChild(b)}
     else L.textContent=m.lastSync?'Bank emails read '+ago(m.lastSync):'Reading your bank emails…';
   }
   function ago(iso){var d=new Date(iso),m=Math.floor((Date.now()-d)/6e4);return m<2?'just now':m<60?m+' minutes ago':(dayKey(d)===todayK?'at ':fd(dayKey(d),{day:'numeric',month:'short'})+', ')+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}
@@ -1106,18 +1105,16 @@ if(/\.vercel\.app$/.test(location.hostname)){
     if(!mail||!mail.allowed)return
     const on=mail.connected&&!mail.expired
     const day=k=>new Date(k+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})
-    $('mailGo').style.display=mail.paused?'none':''
-    $('mailInfo').textContent=mail.paused?'Your app is in dirhams. The bank emails it can read are from Indian banks, in rupees, so they aren’t added. That keeps rupees from being counted as dirhams. Add payments by hand from the Menu.'
-      :!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. If your bank’s emails are new to the app, one sample is sent to Claude AI to learn the format, with long numbers like your account number disguised. The app is still in testing, so its owner has to add your Gmail address first.'
+    $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. If your bank’s emails are new to the app, one sample is sent to Claude AI to learn the format, with long numbers like your account number disguised. The app is still in testing, so its owner has to add your Gmail address first.'
       :mail.expired?'Google has ended the connection to '+mail.email+'. Connect again to carry on. Nothing is lost.'
-      :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards'+'.'+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
+      :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards'+'.'+(curNow==='AED'?' Payments in rupees are changed to dirhams at that day’s exchange rate.':'')+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
     $('mailGo').textContent=on?'Check now':mail.expired?'Connect again':'Connect Gmail'
     $('mailOff').style.display=mail.connected?'':'none'
     const un=mail.unread||[]
-    $('mailUnread').textContent=un.length&&!mail.learn&&!mail.paused?'Not added, because the app can’t read this wording yet: '+un.map(x=>(x.bank?x.bank+' ':'')+'“'+x.subject+'” ('+new Date(x.received_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+')').join(', '):''
+    $('mailUnread').textContent=un.length&&!mail.learn?'Not added, because the app can’t read this wording yet: '+un.map(x=>(x.bank?x.bank+' ':'')+'“'+x.subject+'” ('+new Date(x.received_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+')').join(', '):''
   }
   async function mailSync(byHand){
-    if(!uid||mailBusy||!navigator.onLine||!mail||!mail.connected||mail.expired||mail.paused)return
+    if(!uid||mailBusy||!navigator.onLine||!mail||!mail.connected||mail.expired)return
     if(!byHand&&Date.now()-mailAt<60e3)return
     mailBusy=true;mailAt=Date.now();$('mailGo').disabled=true;mailMsg('Checking your bank emails…')
     const me=uid;let ids=[]

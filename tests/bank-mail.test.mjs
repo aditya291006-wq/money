@@ -1,7 +1,7 @@
 // Run: node --test tests/*.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, looksLikeAlert, parseAlert, readFormat, statementDays, typeFor } from '../supabase/functions/bank-mail/parse.js'
+import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, looksLikeAlert, parseAlert, QUERY_AED, readFormat, statementDays, toAed, typeFor } from '../supabase/functions/bank-mail/parse.js'
 
 const at = Date.parse('2026-12-21T14:35:00Z') // 8:05 PM IST
 const UPI = 'Dear Customer, Rs.29.00 has been successfully debited from your Kotak Bank Account ending XXXX on 21-12-26 to Example Services India Pvt Ltd under UPI Reference Number (RRN) 635500000001. Need assistance? Phone Banking: Call us'
@@ -150,4 +150,43 @@ test('an imported statement is not counted again', () => {
   assert.equal(findExisting(x, [st('a', '2026-12-23')], new Set()), null)
   assert.equal(findExisting(x, [{ ...st('a', '2026-12-22'), src: null }], new Set()), null)
   assert.deepEqual([...statementDays([st('a', '2026-12-19'), st('b', '2026-12-20'), st('c', '2026-12-21'), { ...st('d', '2026-12-25'), src: 'mail' }])], ['2026-12-19', '2026-12-20'])
+})
+
+// ---- accounts kept in dirhams (wordings published by others, no real sample) ----
+const RATES = [{ date: '2026-12-18', rate: 25 }, { date: '2026-12-21', rate: 20 }]
+for (const [name, text, amount, who, cash] of [
+  ['card purchase', 'Purchase of AED 34.50 with Debit Card ending XXXX at CAREEM NETWORKS FZ, Dubai. Avl Bal AED 5,204.11.', 34.5, 'CAREEM NETWORKS FZ, Dubai'],
+  ['card used', 'Your Debit Card ending with XXXX has been used for AED 116.00 on 2026-12-21 at SEVEN-ELEVEN. Your available balance is AED 2805.00.', 116, 'SEVEN-ELEVEN'],
+  ['cash machine', 'You have withdrawn AED 500.00 from ATM at MALL OF THE EMIRATES using card ending XXXX. Available balance AED 3,120.50.', 500, 'MALL OF THE EMIRATES', true],
+  ['deducted', 'AED 1,800.00 has been deducted from your account as POS transaction.', 1800, ''],
+]) test('dirham alert: ' + name, () => {
+  const x = parseAlert(text, at, true)
+  assert.deepEqual([x.dir, x.amount, x.who, x.cur, !!x.cash], ['out', amount, who, 'AED', !!cash])
+  assert.equal(toAed(x, RATES).amount, amount)
+  assert.equal(parseAlert(text, at), null) // a rupee account never takes dirhams for rupees
+})
+test('dirham credit, and things that are not payments', () => {
+  const x = parseAlert('AED 5,000.00 has been credited to your account XXXX on 21-12-2026.', at, true)
+  assert.deepEqual([x.dir, x.amount, x.cur], ['in', 5000, 'AED'])
+  assert.equal(parseAlert('Purchase of AED 90.00 with Credit Card ending XXXX at SHOP.', at, true), null)
+  assert.equal(parseAlert('Purchase of AED 90.00 with Debit Card ending XXXX at SHOP was declined.', at, true), null)
+  assert.equal(parseAlert('Get a cashback offer on every purchase of AED 100 with your debit card.', at, true), null)
+  assert.ok(looksLikeAlert('Your account was debited: AED 12.00', true)); assert.ok(!looksLikeAlert('Your account was debited: AED 12.00'))
+})
+test('rupee alert in a dirham account is converted at the rate of its day', () => {
+  const x = parseAlert(UPI, at, true)
+  assert.equal(x.cur, undefined); assert.equal(x.amount, 29)
+  assert.deepEqual([toAed(x, RATES).amount, toAed(x, RATES).memo], [1.45, '₹29'])
+  assert.equal(toAed({ ...x, amount: 1000, date: '2026-12-20' }, RATES).amount, 40) // a Sunday uses the rate before it
+  const e = [{ id: 'a', type: 'personal', amount: 1.44, date: '2026-12-21', note: '' }]
+  assert.equal(findExisting(toAed(x, RATES), e, new Set()).id, 'a'); assert.equal(findExisting({ ...x, amount: 1.45 }, e, new Set()), null)
+})
+test('banks in the Emirates count only for dirham accounts', () => {
+  const h = from => [{ name: 'From', value: from }, { name: 'Authentication-Results', value: 'mx.google.com; dmarc=pass header.from=x' }]
+  assert.equal(fromBank(h('ENBD <alerts@emiratesnbd.com>'), true), 'emiratesnbd.com'); assert.equal(fromBank(h('ENBD <alerts@emiratesnbd.com>')), null)
+  assert.equal(fromBank(h('x@notemiratesnbd.com'), true), null)
+  assert.ok(QUERY_AED.includes('emiratesnbd.com') && QUERY_AED.includes('kotak.com') && QUERY_AED.includes('{purchase debited'))
+})
+test('dirham mode reads every rupee wording exactly as before', () => {
+  assert.deepEqual(parseAlert(UPI, at, true), parseAlert(UPI, at))
 })
