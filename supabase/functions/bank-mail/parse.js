@@ -5,7 +5,7 @@ const BANKS = {
   'kotak.com': 'Kotak', 'hdfcbank.net': 'HDFC Bank', 'hdfcbank.com': 'HDFC Bank', 'icicibank.com': 'ICICI Bank', 'axisbank.com': 'Axis Bank',
   'sbi.co.in': 'SBI', 'yesbank.in': 'Yes Bank', 'idfcfirstbank.com': 'IDFC First', 'indusind.com': 'IndusInd Bank', 'federalbank.co.in': 'Federal Bank',
   'pnb.co.in': 'PNB', 'bankofbaroda.com': 'Bank of Baroda', 'bankofbaroda.co.in': 'Bank of Baroda', 'canarabank.com': 'Canara Bank',
-  'unionbankofindia.com': 'Union Bank', 'unionbankofindia.bank': 'Union Bank', 'idbi.co.in': 'IDBI Bank', 'aubank.in': 'AU Bank',
+  'unionbankofindia.com': 'Union Bank', 'unionbankofindia.bank': 'Union Bank', 'unionbankofindia.co.in': 'Union Bank', 'mahabank.co.in': 'Bank of Maharashtra', 'saraswatbank.co.in': 'Saraswat Bank', 'nkgsb-bank.com': 'NKGSB Bank', 'idbi.co.in': 'IDBI Bank', 'aubank.in': 'AU Bank',
   'rblbank.com': 'RBL Bank', 'bandhanbank.com': 'Bandhan Bank', 'bankofindia.co.in': 'Bank of India', 'indianbank.co.in': 'Indian Bank',
   'dbs.com': 'DBS', 'sc.com': 'Standard Chartered', 'hsbc.co.in': 'HSBC',
 }
@@ -14,10 +14,10 @@ const UAE = {
   'emiratesnbd.com': 'Emirates NBD', 'emiratesislamic.ae': 'Emirates Islamic', 'adcb.com': 'ADCB', 'bankfab.com': 'FAB', 'mashreq.com': 'Mashreq', 'mashreqbank.com': 'Mashreq',
   'dib.ae': 'Dubai Islamic Bank', 'adib.ae': 'ADIB', 'adib.com': 'ADIB', 'rakbank.ae': 'RAKBANK', 'cbd.ae': 'CBD', 'hsbc.ae': 'HSBC',
 }
-const BANK_IN = ['kotak', 'hdfcbank', 'icici', 'axis', 'sbi', 'yes', 'idfcfirst', 'indusind', 'federal', 'pnb', 'bankofbaroda', 'canarabank', 'unionbankofindia', 'idbi', 'au', 'rbl', 'bandhan', 'bankofindia', 'indianbank']
+const BANK_IN = ['kotak', 'hdfcbank', 'icici', 'axis', 'sbi', 'yes', 'idfcfirst', 'indusind', 'federal', 'pnb', 'bankofbaroda', 'canarabank', 'unionbankofindia', 'idbi', 'au', 'rbl', 'bandhan', 'bankofindia', 'indianbank', 'bankofmaharashtra', 'saraswat', 'nkgsb']
 // Gmail search for likely alerts. parseAlert and fromBank make the real decision.
 const FROM = `from:(bank.in OR ${BANK_IN.map(b => b + '.bank.in').join(' OR ')} OR ${Object.keys(BANKS).join(' OR ')})`
-export const QUERY = FROM + ' {debited credited withdrawn deducted deposited "has a debit" "has a credit" "has credit" "debit card"}'
+export const QUERY = FROM + ' {debited credited withdrawn deducted deposited "has a debit" "has a credit" "has credit" "debit card" "UPI payment" "UPI credit" "online payment" "fund transfer" "NEFT payment" "IMPS payment" "RTGS payment" "using iMobile" "successfully added" "you have transferred" "amount received" "is accepted" "initiated a RTGS" "credit transaction" "debit transaction" "UPI Ref" "NKGSB Bank"}'
 
 export const QUERY_AED = QUERY.replace(')', ' OR ' + Object.keys(UAE).join(' OR ') + ')').replace('{', '{purchase "credit card" ')
 
@@ -62,15 +62,16 @@ export function fromBank(headers, aed = false) {
 }
 export function bankName(domain) {
   if (BANKS[domain] || UAE[domain]) return BANKS[domain] || UAE[domain]
+  if (domain === 'bankofmaharashtra.bank.in') return 'Bank of Maharashtra'
   const n = domain.split('.')[0]
   const old = Object.keys(BANKS).find(d => d.startsWith(n))
   return old ? BANKS[old] : n.length <= 4 ? n.toUpperCase() : n[0].toUpperCase() + n.slice(1)
 }
 
 function findDate(text, ms) {
-  const mail = istDate(ms), sep = '[-\\/. ,]+', mon = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
+  const mail = istDate(ms), sep = '[-\\/. ,]*', mon = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
   let y, mo, d, m
-  if ((m = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/))) [, y, mo, d] = m
+  if ((m = text.match(/\b(20\d{2})[-:](\d{2})[-:](\d{2})\b/))) [, y, mo, d] = m
   else if ((m = text.match(new RegExp('\\b(\\d{1,2})' + sep + mon + sep + '(\\d{4}|\\d{2})\\b', 'i')))) { d = m[1]; mo = MON[m[2].toLowerCase()]; y = m[3] }
   else if ((m = text.match(new RegExp('\\b' + mon + sep + '(\\d{1,2})' + sep + '(\\d{4})\\b', 'i')))) { mo = MON[m[1].toLowerCase()]; d = m[2]; y = m[3] }
   else if ((m = text.match(/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})\b/))) [, d, mo, y] = m
@@ -81,7 +82,7 @@ function findDate(text, ms) {
 }
 
 const clean = s => s.replace(/\b[x*]*\d{9,}\b(?!@)/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '').slice(0, 80)
-const STOP = '\\s+(?:(?:under|via|through|using|on\\s+(?:\\d+|[a-z]{3}\\s+\\d+)|at\\s+\\d+|UPI\\s+(?:Ref|transaction)|with\\s+(?:UPI|Ref)|Ref|Info|Available|Avl)\\b|\\()'
+const STOP = '\\s+(?:(?:under|via|through|using|on\\s+(?:\\d+|[a-z]{3}\\s+\\d+)|at\\s+\\d+|UPI\\s+(?:Ref|transaction)|with\\s+(?:UPI|UMRN|Ref)|Ref|Info|Available|Avl)\\b|\\()'
 export const AMOUNT = '([\\d,]+(?:\\.\\d{1,2})?)'
 const CUR = '(?:Rs\\.?|INR\\.?|₹)\\s*', AMT = CUR + AMOUNT
 const CUR_AED = '(?:(?:\\b(?:Rs|INR|AED|Dhs?)\\.?)|₹|د\\.إ)\\s*', IS_AED = /(?:\b(?:AED|Dhs?)\.?|د\.إ)\s*[\d,]/i
@@ -127,11 +128,12 @@ function nameFrom(rest, isCredit, sentence) {
 // Cash taken out at a machine or branch, or paid in, going by the sentence that reports it (not by later advice about ATM cards).
 function isCash(before, matched, rest, credit) {
   const near = (matched + rest.split(/\.\s+(?=[A-Z])/)[0]).replace(/\bATM\s*(?:-|cum|PIN|card)\b/gi, ' ')
+  if (/\bATM[- ]?WDL\b/i.test(matched)) return true
   if (/\b(?:UPI|VPA|IMPS|NEFT|RTGS|cheque)\b/i.test(near)) return false
   if (/\bcash\s+(?:deposit|withdraw|wdl)/i.test(before + near)) return true
   return credit ? /\bdeposited\b.{0,60}\bcash\b|\bcash\b.{0,40}\bdeposited\b|\b(?:CDM|by cash|in cash)\b/i.test(near) : /\bATM\b|\bwithdrawn\b/i.test(near)
 }
-const TAIL = /Need assistance|Dear (?:Customer|Sir)|If (?:you|this|not)\b|In case|Not you|Not done by|Warm regards|Regards|Call us/i
+const TAIL = /This message was sent|Need assistance|Dear (?:Customer|Sir)|If (?:you|this|not)\b|In case|Not you|Not done by|Warm regards|Regards|Call us/i
 
 // Credit card spends, read only in dirham accounts: the card is what is used there day to day. Wordings from real ICICI and
 // Axis alerts. The amount is tied to the words around it, because both emails also list the card's limits in rupees.
@@ -155,12 +157,108 @@ function cardSpend(t, ms) {
 // read as bank payments, so only payments through a bill app or with a short name are left to catch here.
 export const isCardBill = x => x.dir === 'out' && /\bcred(?:\.club|\s+club)?(?:@|$)|\b(?:credit ?card|card ?bill|cc ?(?:bill|payment))\b/i.test(x.who)
 
+// ---- wordings of particular banks ----
+// REAL: worded as in real alerts, seen here (Kotak UPI) or published with the private parts changed. GUESS: the bank's SMS
+// wording, for banks whose alert emails could not be found. From 1 January 2027 the RBI wants an email for every payment, and
+// banks usually send the same words both ways. Each pattern names its parts: amount, who or info (a "UPI/P2M/ref/NAME" line),
+// ref, and way (debited or credited) where one pattern reads both.
+const RS = '(?:(?:Rs\\.?|INR\\.?|₹)\\s*)+(?<amount>[\\d,]*\\.?\\d+)(?:/-)?'
+const WHO = '(?<who>.{1,80}?)', WAY = '(?<way>debited|credited)', REF = '(?<ref>[A-Za-z0-9]+)', ON = 'on\\s+(?:date\\s+)?.{5,30}?'
+const INFO = '(?<info>\\S.{0,120}?)(?=\\s*\\.?\\s*(?:Clr bal|Not you\\b)|\\s*\\.?\\s+(?:If|Feel free|Always|To check|Call|Need|The|Available|Avl|A/c Bal|We advise|In case|NEVER|For|Warm|Regards|New balance)\\b|\\s*(?<!\\b(?:Mr|Ms|Mrs|Dr))\\.(?:The\\b|\\s|$)|\\s*$)'
+const BANK_WORDS = [
+  // ICICI, REAL
+  ['out', `made an? UPI payment of ${RS} using the iMobile app to ${WHO}\\.?\\s+The payment was initiated from your ICICI bank account \\S+ through transaction ID ${REF}(?: on .{8,20})?`],
+  ['out', `made an online (?:(?:IMPS|NEFT|RTGS|ICICI fund transfer) )?payment of ${RS} towards ${WHO} (?:${ON} )?from your (?:ICICI Bank )?(?:Savings |Current )?Account \\S+(?:\\s+${ON})?\\.\\s+The Transaction ID is ${REF}`],
+  ['out', `made a payment of ${RS} using iMobile towards ${WHO} from your Account \\S+`],
+  ['', `\\bAccount \\S+ has been ${WAY} with ${RS} ${ON}\\.\\s*(?:The Available Balance is \\S+ [\\d,.]+\\s+)?Info\\s*:\\s*${INFO}`],
+  ['out', `purchase of ${RS} has been made using your Debit Card linked to .{0,30}?Account \\S+ ${ON}\\.\\s*Info\\s*:\\s*${INFO}`],
+  // Kotak and Kotak 811, REAL
+  ['out', `${RS} has been debited from your Account No\\.? \\S+ ${ON} through Kotak Mahindra Payment Gateway vide Ref No\\.? ${REF} against merchant ${WHO}(?:\\.\\s|\\.?$)`],
+  ['in', `received a UPI Credit in your Kotak A/c.{0,80}?Date\\s*:.{5,20}?Amount\\s*:\\s*${RS} Sender\\s*:\\s*${WHO} UPI Reference Number(?: \\(RRN\\))?\\s*:\\s*${REF}`],
+  ['out', `made a UPI payment of ${RS} towards ${WHO} through the Kotak\\s?811 App\\..{0,100}?UPI Reference Number\\s*:\\s*${REF}`],
+  ['', `\\baccount \\S+ is ${WAY} (?:by|for|with) ${RS} ${ON} (?:for|towards) IMPS\\b.{0,80}?(?:Sender|Beneficiary) Name\\s*:\\s*${WHO} (?:Sender Mobile|Beneficiary (?:Account|A/c|IFSC|Mobile)|IMPS Reference).{0,120}?IMPS Reference No\\.?\\s*:\\s*${REF}`],
+  ['in', `${RS} has been credited to your Kotak Bank a/c \\S+ ${ON} via (?:NEFT|RTGS|IMPS) transaction from ${WHO}\\.\\s+Your Unique\\b`],
+  ['in', `${RS} is credited to your Kotak Bank Account \\S+ for (?<who>reversal of UPI) transaction`],
+  ['in', `amount of ${RS} has been credited to your Kotak Bank Account \\S+ against your recent (?<who>Debit Card) transaction(?: with RRN ${REF})?`],
+  ['out', `\\baccount \\S+ has been debited towards NACH/ECS transaction.{0,40}?Beneficiary\\s*:\\s*${WHO} UMRN Number\\s*:\\s*\\S+ Amount\\s*:\\s*${RS}(?: Transaction date\\s*:\\s*\\S+)?`],
+  ['out', `Your transaction of ${RS} (?:on|at) ${WHO} using Kotak Bank Debit Card \\S+ ${ON} from your account \\S+ has been processed\\.(?: The transaction reference No\\.? is ${REF})?`],
+  // HDFC, REAL
+  ['out', `${RS} has been debited from your account ending \\S+ ${ON} and credited to the (?<who>account ending) \\S+ via IMPS`],
+  ['in', `Amount received\\s*:\\s*${RS} Account\\s*:\\s*\\S+ Date\\s*:\\s*\\S+ Reference Details\\s*:\\s*NEFT Cr-[A-Z0-9]+-${WHO}-`],
+  ['in', `${RS} has been successfully added to your account ending \\S+ from (?:FT\\s*-\\s*)?${WHO} on \\d\\S+`],
+  ['out', `${RS} has been deducted from your .{0,40}?\\S*\\d for a transfer to payee ${WHO} via (?:NEFT|IMPS|RTGS|HDFC)\\b`],
+  ['out', `initiated an? (?:RTGS|NEFT|IMPS) transaction of ${RS} from your HDFC Bank A/c \\S+ for a transfer to payee ${WHO} using HDFC\\b`],
+  ['out', `You have transferred ${RS} to your (?<who>PPF|SSY|PPF/Sukanya Samriddhi Yojana|Sukanya Samriddhi Yojana) Account.{0,40}? from your A/c No\\.? \\S+ through Online Banking on \\S+`],
+  // Axis, REAL. The credit table was published too; the "by" sentence carries transfers, SIPs and fees.
+  ['', `Amount ${WAY}\\s*:\\s*${RS} Account Number\\s*:\\s*\\S+ Date & Time\\s*:.{8,30}? Transaction Info\\s*:\\s*${INFO}`],
+  ['', `A/c no\\.? \\S+ has been ${WAY} with ${RS} on \\S+(?: at)? [\\d:]+(?: IST)? (?:by|at|from) ${INFO}`],
+  ['', `${RS} has been ${WAY} (?:from|to) your A/c no\\.? \\S+ on \\S+(?: at)? [\\d:]+(?: IST)?\\.? (?:by|at|from|Info-|Reference no\\. -) ${INFO}`],
+  // SBI, REAL
+  ['', `Your A/C \\S+ ${WAY} ${RS} on \\S+ ?-\\s*(?:Transferred to|(?:Deposit by )?transfer from|Deposit by transfer from)?\\s*${WHO}\\.? Avl Bal`],
+  ['out', `Terminal Owner Name ${WHO} Terminal Id \\S+ Date & Time .{8,24}? Transaction Number ${REF} Amount \\(INR\\) (?<amount>[\\d,]*\\.?\\d+) Last 4 Digit of Card \\S+ Transaction Type (?:PURCHASE|(?:ATM |CASH )*WITHDRAWAL)\\b`],
+  ['in', `account has been credited for NEFT received.{0,60}?A/c\\s*:\\s*\\S+ Amount\\s*:\\s*${RS}\\.? UTR No\\.?\\s*:\\s*\\S+ Date\\s*:\\s*\\S+ Sent by\\s*:\\s*${WHO} Sender Bank`],
+  // Bank of Maharashtra, REAL
+  ['out', `Your A/c No\\.? .{4,20}? debited by ${RS} on \\S+ with UPI RRN\\s*:\\s*${REF}`],
+  ['in', `Your A/c No\\.? .{4,20}? has been credited by ${RS} on \\S+ \\S+ (?:NEFT|RTGS|IMPS) \\S+ (?:[A-Z0-9]*\\d[A-Z0-9]*-)?${WHO}\\.? A/c Bal`],
+  // Bank of Baroda, REAL: only bob World transfers are emailed so far
+  ['out', `${RS} debited from A/c no\\.? \\S+ on \\S+ via (?<who>bob World) and transferred to .{0,60}?A/c no\\.? \\S+ with transaction Id ${REF}`],
+  ['out', `NEFT of ${RS} to ${WHO} is accepted via bob World on \\S+ with UTR no\\.? ${REF}`],
+  // Mumbai co-operative banks, REAL: Saraswat and NKGSB
+  ['', `summary of (?<way>Debit|Credit) Transaction\\s*:\\s*Date, Time\\s*:.{8,24}? (?:Debit|Credit) Account No\\s*:\\s*\\S+ Amount\\s*:\\s*${RS} Particulars\\s*:\\s*-?\\s*${INFO}`],
+  ['', `\\b(?<way>Sent|Received) ${RS} (?:from|in) NKGSB Bank A/C \\S+ on \\S+ ${INFO}`],
+  ['', `NKGSB a/c \\S+ is ${WAY} ${RS} on \\S+ ${INFO}`],
+  // Yes Bank, IndusInd and IDFC First, REAL (published)
+  ['', `An amount of ${RS} has been ${WAY} to your A/C\\.? No\\.? \\S+ on \\S+ [\\d:]+ on account of ${INFO}`],
+  ['', `IndusInd (?:Bank )?Account (?:No\\.? )?\\S+ has been ${WAY} for ${RS} towards ${INFO}`],
+  ['', `Your A/C \\S+ has been ${WAY} (?:with|by) ${RS} ${ON} vide \\S+ payment reference ${REF} (?:received from|paid to) ${WHO}\\.? New bal`],
+  // GUESS: SMS wordings of Bank of India, Bank of Baroda, SBI, Kotak and ICICI
+  ['out', `${RS} debited (?:from )?(?:your )?A/c\\s?\\S+ and credited to ${WHO} via UPI Ref(?:erence)?\\s?(?:No)?\\.?\\s*:?\\s*${REF}(?: on \\S+)?`],
+  ['in', `${RS} credited to (?:your )?A/?c\\s?\\S+ on \\S+ by UPI ref\\s?(?:No)?\\.?\\s*:?\\s*${REF}`],
+  ['out', `${RS} Dr\\.? from A/C \\S+ and Cr\\.? to ${WHO}\\.? Ref\\s*:\\s*${REF}(?:\\. AvlBal\\S+)?`],
+  ['in', `${RS} Cr\\.? to A/C \\S+ from ${WHO}\\.? Ref\\s*:\\s*${REF}(?:\\. AvlBal\\S+)?`],
+  ['out', `A/C \\S+ debited by (?:Rs\\.?\\s*)?(?<amount>[\\d,]*\\.?\\d+) on date \\S+ trf to ${WHO} Ref\\s?no\\.? ${REF}`],
+  ['', `\\b(?<way>Sent|Received) ${RS} (?:from|in your) Kotak Bank A/?C \\S+ (?:to|from) ${WHO} on \\S+?\\.\\s?UPI Ref\\s*:?\\s*${REF}`],
+  ['out', `ICICI Bank Acct \\S+ debited for ${RS} on \\S+; ${WHO} credited\\. UPI\\s*:\\s*${REF}`],
+].map(([dir, re]) => [dir, new RegExp(re, 'i')])
+
+// The other party in a bank's own narration: "UPI/P2M/635500000001/SHOP NAME/HDFC", "NEFT:REF/From:NAME", "ACH-DR-NAME-REF".
+const RAIL = /^(?:UPI|IMPS|NEFT|RTGS|POS|PUR|WDL|VPS|IPS|ATM|ACH|E?NACH|ECS|BIL|MMT|NBSM|INF|INFT|P2[AMPV]|DR|CR|DEBIT|CREDIT|FROM|TO|N|NA)$/i
+function narrated(info) {
+  if (/\bInt\.? ?Pd\b/i.test(info)) return 'Interest'
+  if (/^BIL\b/i.test(info) && !/[a-z]{3}/i.test(info.slice(3))) return 'Bill payment'
+  const parts = info.split(/[\/*:]|-(?=\d|\D{3})/).map(p => p.trim()).filter(p => p.length > 1 && !RAIL.test(p) && /[a-z]{2}/i.test(p))
+  const name = parts.find(p => !p.includes('@') && !/\d{4}/.test(p))
+  return clean(name || '') || (info.match(/[^\s\/@:]+@[a-z][a-z0-9.]*[a-z0-9]/i) || [''])[0]
+}
+// Money another person's account received, or the second email about one transfer. The debit has its own alert.
+const SECOND_MAIL = /\bcredited to (?:the |your )?beneficiary\b|\bbeneficiary .{1,60}? has received\b/i
+
+// Alerts that name no one, only what happened
+const LABEL = { 'account ending': 'Account transfer', 'reversal of upi': 'UPI reversal', 'debit card': 'Debit card refund' }
+function bankWords(t, ms) {
+  for (const [dir, re] of BANK_WORDS) {
+    const m = t.match(re)
+    if (!m) continue
+    const { amount, who = '', info = '', ref = '', way = '' } = m.groups, all = m[0].replace(who || '\0', ' ')
+    if (/credit card/i.test(all) || NOT_DONE.test(t.slice(Math.max(0, m.index - 40), m.index).trimEnd()) || /\b(?:declined|failed|unsuccessful)\b/i.test(all)) continue
+    const n = toAmount(amount)
+    if (!(n > 0)) continue
+    const rrn = /^\d{12}$/.test(ref) ? ref : (/UPI|IMPS|P2[AM]/i.test(info) && info.match(/(?<!\d)\d{12}(?!\d)/) || [null])[0]
+    const x = { dir: dir || (/^(?:credit|receiv)/i.test(way) ? 'in' : 'out'), amount: n, who: info ? narrated(info) : clean(LABEL[who.toLowerCase()] ?? who.replace(/^VPA\s+/i, '')), date: findDate(all.slice(all.indexOf(amount) + amount.length) + ' ' + all.slice(0, all.indexOf(amount)), ms), rrn }
+    if (isCash('', all, '', x.dir === 'in')) x.cash = true
+    return x
+  }
+  return null
+}
+
 // Returns {dir, amount, who, date, rrn}, or null when this is not a completed bank account payment or credit.
 // aed: the account is kept in dirhams, so dirham alerts are read too, and those come back with cur 'AED'.
 export function parseAlert(text, ms, aed = false) {
   const t = text.replace(/\s+/g, ' ')
   const card = aed && cardSpend(t, ms)
   if (card) return card
+  const known = bankWords(t, ms)
+  if (known) return known
   let best = null
   for (const [re, at, credit] of aed ? SHAPES_AED : SHAPES) {
     const m = t.match(re)
@@ -171,7 +269,7 @@ export function parseAlert(text, ms, aed = false) {
   if (!best) return null
   const { m, credit } = best
   const sentence = t.slice(m.index, m.index + m[0].length) + t.slice(m.index + m[0].length, m.index + 420).split(TAIL)[0]
-  if (/credit card|\b(?:declined|failed|unsuccessful)\b/i.test(sentence)) return null
+  if (/credit card|\b(?:declined|failed|unsuccessful)\b/i.test(sentence) || SECOND_MAIL.test(sentence)) return null
   // adverts also say money "is credited": a real alert names the account or card, and sets no conditions
   if (!new RegExp(ACC + (aed ? '|\\bcard\\b' : '|debit card'), 'i').test(t.slice(Math.max(0, m.index - 120), m.index) + sentence)) return null
   if (/\b(?:when|once|after) you\b|\beligible\b|\bT&C|\bterms and conditions|\boffer\b|\bloans?\b|\bup ?to\s+(?:Rs|INR|₹)/i.test(t.slice(Math.max(0, m.index - 60), m.index).trimEnd() + ' ' + sentence)) return null
@@ -196,7 +294,7 @@ export function looksLikeAlert(text, aed = false) {
   for (const m of t.matchAll(new RegExp(aed ? CUR_AED + AMOUNT : AMT, 'gi'))) {
     const end = m.index + m[0].length
     const near = t.slice(Math.max(0, m.index - 150), end) + t.slice(end, end + 150).split(TAIL)[0].split(FOOTER)[0]
-    if (/\b(?:debited|credited|withdrawn|deducted|deposited|debit|credit)\b/i.test(near) &&
+    if (/\b(?:debited|credited|withdrawn|deducted|deposited|debit|credit)\b|\bmade an? [\w ]{0,25}payment of\b/i.test(near) &&
       !/\b(?:OTP|one[- ]time password|will be (?:debited|credited|deducted)|pre-?approved|offers?|cashback|statement|declined|failed|credit card|loans?|vouchers?)\b/i.test(near)) return true
   }
   return false
