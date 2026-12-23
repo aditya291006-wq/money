@@ -206,7 +206,7 @@ async function sync(uid: string) {
       const hit = findExisting(x, existing, used)
       if (hit) { used.add(hit.id); rec.result = 'matched'; rec.entry_id = hit.id; continue }
       if (covered.has(x.date)) continue // the statement has that whole day, so this was left out or deleted on purpose
-      const type = typeFor(got, !aed)
+      const type = typeFor(got)
       const id = x.rrn ? 'm-' + x.rrn : 'm-g' + m.id
       rec.result = 'added'; rec.entry_id = id
       if (!rows.has(id)) rows.set(id, { user_id: uid, id, type, amount: x.amount, date: x.date, ts: rec.received_at, note: x.who, src: 'mail', ...(x.memo ? { memo: x.memo } : {}) })

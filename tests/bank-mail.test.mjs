@@ -56,7 +56,7 @@ test('category rules', () => {
   assert.equal(typeFor({ dir: 'in', amount: 9, who: '' }), 'received')
   assert.equal(typeFor({ dir: 'out', amount: 9000, who: 'ZERODHA BROKING' }), 'investment')
   assert.equal(typeFor({ dir: 'out', amount: 500, who: 'x' }), 'personal')
-  assert.equal(typeFor({ dir: 'out', amount: 500.01, who: 'x' }), 'household')
+  assert.equal(typeFor({ dir: 'out', amount: 9000, who: 'x' }), 'personal') // never Household by size
 })
 test('two equal payments, one already typed: only one matches', () => {
   const x = parseAlert(UPI, at), used = new Set(), es = [{ id: 'a', type: 'household', amount: 29, date: '2026-12-21', note: '' }, { id: 'b', type: 'received', amount: 29, date: '2026-12-21', note: '' }]
@@ -95,7 +95,7 @@ for (const [text, type, amount] of CASH) test('cash: ' + text.slice(0, 60), () =
 })
 test('not cash: payments that only mention cash or an ATM card', () => {
   for (const [t, type] of [
-    ['Rs.900.00 has been debited from your account XX1234 to VPA cashew@ybl (CASHEW ATM STORES) on 21-12-26. Your UPI transaction reference number is 635500000011.', 'household'],
+    ['Rs.900.00 has been debited from your account XX1234 to VPA cashew@ybl (CASHEW ATM STORES) on 21-12-26. Your UPI transaction reference number is 635500000011.', 'personal'],
     ['Rs.90.00 has been debited from your account XX1234 to VPA shop@ybl on 21-12-26. To block your card visit any ATM.', 'personal'],
     ['Thank you for using your HDFC Bank ATM cum Debit Card ending 1234 for Rs 499.00 at BIG BAZAAR on 21-12-2026 14:00:00.', 'personal'],
     ['Rs.700.00 has been deposited in your account XX1234 through NEFT from EMPLOYER on 21-12-2026.', 'received'],
@@ -325,10 +325,4 @@ test('ICICI debit card used at a machine', () => {
   const a = parseAlert(t('INR'), at), b = parseAlert(t('AED'), at, true)
   assert.deepEqual([a.dir, a.amount, a.date, a.cash], ['out', 200, D21, true])
   assert.deepEqual([b.dir, b.amount, b.date, b.cash, b.cur], ['out', 200, D21, true, 'AED'])
-})
-
-test('dirham accounts do not sort by amount', () => {
-  assert.equal(typeFor({ dir: 'out', amount: 9000, who: 'x' }, false), 'personal')
-  assert.equal(typeFor({ dir: 'out', amount: 9000, who: 'ZERODHA BROKING' }, false), 'investment')
-  assert.equal(typeFor({ dir: 'in', amount: 9000, who: 'x' }, false), 'received')
 })

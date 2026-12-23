@@ -365,7 +365,7 @@ p{margin:0}
     var ch=toCheck(all),h='';
     h+='<div class="c"><div class="r"><span>Spent in '+fd(todayK,{month:'long'})+'</span><b>'+money(t.personal+t.household)+'</b></div>'+splitHtml(t)+'<div class="r sub" style="margin-top:10px"><span>Received '+money(t.received)+'</span><span>Investment '+money(t.investment)+'</span></div></div>';
     if(ch.length){var e=ch[0];
-      h+='<div class="c new" id="check"><div class="r"><b>'+ch.length+' new payment'+(ch.length>1?'s':'')+' to check</b><span class="sub">'+dayName(e.date)+'</span></div><div class="r" style="margin-top:10px;font-size:18px"><span>'+esc(whoOf(e)||'Payment')+'</span><b>'+fmt.format(e.amount)+'</b></div><p class="sub">The app guessed '+esc(labelOf(e))+'. Is that right?</p><div class="cats">'+picksHtml(['personal','household'],e,'data-ok="'+esc(e.id)+'" data-to')+'</div><button class="go plain" data-e="'+esc(e.id)+'">Something else</button></div>'}
+      h+='<div class="c new" id="check"><div class="r"><b>'+ch.length+' new payment'+(ch.length>1?'s':'')+' to check</b><span class="sub">'+dayName(e.date)+'</span></div><div class="r" style="margin-top:10px;font-size:18px"><span>'+esc(whoOf(e)||'Payment')+'</span><b>'+fmt.format(e.amount)+'</b></div><p class="sub">Is this Personal or Household? It counts as '+esc(labelOf(e))+' until you choose.</p><div class="cats">'+picksHtml(['personal','household'],e,'data-ok="'+esc(e.id)+'" data-to')+'</div><button class="go plain" data-e="'+esc(e.id)+'">Something else</button></div>'}
     var td=all.filter(function(e){return e.date===todayK});
     h+=td.length?daysHtml(td):'<div class="c"><b>No payments today</b></div>';
     h+='<button class="go" data-all="1">See earlier days</button>';
@@ -873,13 +873,11 @@ p{margin:0}
     var bar=el('div','ibar');
     function setAll(c){rows.forEach(function(r){if(!r.choice)r.choice=c});renderImp()}
     var p1=el('button','pill','Rest → Personal'),p2=el('button','pill','Rest → Household');
-    var p3=el('button','pill','Over '+fmt.format(500)+' → Household, rest → Personal');
-    p3.disabled=!todo;p3.addEventListener('click',function(){rows.forEach(function(r){if(!r.choice)r.choice=r.amt>500?'household':'personal'});renderImp()});
     p1.disabled=p2.disabled=!todo;
     p1.addEventListener('click',function(){setAll('personal')});p2.addEventListener('click',function(){setAll('household')});
     var go=el('button','pill pri','Import '+ready.length);go.disabled=!ready.length;go.addEventListener('click',doImport);
     var cx=el('button','pill','Cancel');cx.addEventListener('click',function(){imp=null;renderImp()});
-    if(cur!=='AED')bar.appendChild(p3);bar.appendChild(p1);bar.appendChild(p2);bar.appendChild(go);bar.appendChild(cx);b.appendChild(bar);
+    bar.appendChild(p1);bar.appendChild(p2);bar.appendChild(go);bar.appendChild(cx);b.appendChild(bar);
     var chk=imp.chk,badSet={};
     if(chk){
       (chk.bad||[]).forEach(function(i){badSet[i]=1});
