@@ -19,7 +19,7 @@ const BANK_IN = ['kotak', 'hdfcbank', 'icici', 'axis', 'sbi', 'yes', 'idfcfirst'
 const FROM = `from:(bank.in OR ${BANK_IN.map(b => b + '.bank.in').join(' OR ')} OR ${Object.keys(BANKS).join(' OR ')})`
 export const QUERY = FROM + ' {debited credited withdrawn deducted deposited "has a debit" "has a credit" "has credit" "debit card"}'
 
-export const QUERY_AED = QUERY.replace(')', ' OR ' + Object.keys(UAE).join(' OR ') + ')').replace('{', '{purchase ')
+export const QUERY_AED = QUERY.replace(')', ' OR ' + Object.keys(UAE).join(' OR ') + ')').replace('{', '{purchase "credit card" ')
 
 const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }
 const pad = n => String(n).padStart(2, '0')
@@ -133,10 +133,34 @@ function isCash(before, matched, rest, credit) {
 }
 const TAIL = /Need assistance|Dear (?:Customer|Sir)|If (?:you|this|not)\b|In case|Not you|Not done by|Warm regards|Regards|Call us/i
 
+// Credit card spends, read only in dirham accounts: the card is what is used there day to day. Wordings from real ICICI and
+// Axis alerts. The amount is tied to the words around it, because both emails also list the card's limits in rupees.
+const CARDS = [
+  /\bcredit card\s+\S+\s+has been used for a transaction of\s+(?<cur>[A-Z]{3}|Rs\.?|₹)\s*(?<amount>[\d,]+(?:\.\d+)?)\s+on\s+(?<date>.{6,14}?)\s+at\s+[\d:]+\s*\.?\s*Info\s*:\s*(?<who>.{1,80}?)\s*(?:\.?\s+(?:The\s+)?Available\b|\.\s|\.?$)/i,
+  /\bcredit card transaction\b.{0,60}?\btransaction amount\s*:?\s*(?<cur>[A-Z]{3}|Rs\.?|₹)\s*(?<amount>[\d,]+(?:\.\d+)?)\s+merchant name\s*:?\s*(?<who>.{1,80}?)\s+(?:axis bank )?credit card no\b.{0,40}?\bdate\s*&\s*time\s*:?\s*(?<date>[\d\/-]{6,10})/i,
+]
+function cardSpend(t, ms) {
+  for (const re of CARDS) {
+    const m = t.match(re)
+    if (!m || /\b(?:declined|failed|unsuccessful|reversed|refund(?:ed)?)\b/i.test(t.slice(Math.max(0, m.index - 150), m.index) + m[0])) continue
+    const { cur, amount, who, date } = m.groups, code = /^(?:rs|₹|inr)/i.test(cur) ? 'INR' : cur.toUpperCase(), n = toAmount(amount)
+    if (!(n > 0) || !/^(?:INR|AED)$/.test(code)) return null // another currency: listed as not added
+    const x = { dir: 'out', amount: n, who: clean(who), date: findDate(date, ms), rrn: null }
+    if (code === 'AED') x.cur = 'AED'
+    return x
+  }
+  return null
+}
+// Paying the card's bill from the bank: those spends are already in, one by one. Alerts that say "credit card" are never
+// read as bank payments, so only payments through a bill app or with a short name are left to catch here.
+export const isCardBill = x => x.dir === 'out' && /\bcred(?:\.club|\s+club)?(?:@|$)|\b(?:credit ?card|card ?bill|cc ?(?:bill|payment))\b/i.test(x.who)
+
 // Returns {dir, amount, who, date, rrn}, or null when this is not a completed bank account payment or credit.
 // aed: the account is kept in dirhams, so dirham alerts are read too, and those come back with cur 'AED'.
 export function parseAlert(text, ms, aed = false) {
   const t = text.replace(/\s+/g, ' ')
+  const card = aed && cardSpend(t, ms)
+  if (card) return card
   let best = null
   for (const [re, at, credit] of aed ? SHAPES_AED : SHAPES) {
     const m = t.match(re)
@@ -167,6 +191,8 @@ const toAmount = s => Math.round(parseFloat(s.replace(/,/g, '')) * 100) / 100
 const FOOTER = /\b(?:please )?(?:do not|don't|never) share\b|\b(?:always open|warm regards|regards|disclaimer|terms of use)\b/i
 export function looksLikeAlert(text, aed = false) {
   const t = text.replace(/\s+/g, ' ')
+  // a card spend in a wording or currency that cardSpend does not know
+  if (aed && /\bcredit card\b/i.test(t) && /\b(?:transaction of|transaction amount\s*:?|spent|used for)\s*(?:[A-Z]{3}|Rs\.?|₹)\s*\d/i.test(t) && !/\b(?:declined|failed|unsuccessful|OTP is|offers?|cashback)\b/i.test(t.split(FOOTER)[0])) return true
   for (const m of t.matchAll(new RegExp(aed ? CUR_AED + AMOUNT : AMT, 'gi'))) {
     const end = m.index + m[0].length
     const near = t.slice(Math.max(0, m.index - 150), end) + t.slice(end, end + 150).split(TAIL)[0].split(FOOTER)[0]

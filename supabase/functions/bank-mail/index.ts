@@ -2,7 +2,7 @@
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same Google client the app's sign-in uses),
 // and optionally ANTHROPIC_API_KEY, which lets it learn alert formats it has not seen (learn.ts).
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { bankName, bodyText, findExisting, fromBank, istDate, looksLikeAlert, parseAlert, QUERY, QUERY_AED, rateOn, readFormat, statementDays, toAed, typeFor } from './parse.js'
+import { bankName, bodyText, findExisting, fromBank, isCardBill, istDate, looksLikeAlert, parseAlert, QUERY, QUERY_AED, rateOn, readFormat, statementDays, toAed, typeFor } from './parse.js'
 import { canLearn, learnFormat } from './learn.ts'
 
 const APP = 'https://money-eta-topaz.vercel.app'
@@ -201,6 +201,7 @@ async function sync(uid: string) {
         continue
       }
       if (got.date < link.since) continue
+      if (aed && isCardBill(got)) continue // the card's spends are already in, so its bill is not a second payment
       const x = aed ? toAed(got, rates) : got
       const hit = findExisting(x, existing, used)
       if (hit) { used.add(hit.id); rec.result = 'matched'; rec.entry_id = hit.id; continue }

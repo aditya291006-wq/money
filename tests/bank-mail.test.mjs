@@ -1,7 +1,7 @@
 // Run: node --test tests/*.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, looksLikeAlert, parseAlert, QUERY_AED, readFormat, statementDays, toAed, typeFor } from '../supabase/functions/bank-mail/parse.js'
+import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, isCardBill, looksLikeAlert, parseAlert, QUERY_AED, readFormat, statementDays, toAed, typeFor } from '../supabase/functions/bank-mail/parse.js'
 
 const at = Date.parse('2026-12-21T14:35:00Z') // 8:05 PM IST
 const UPI = 'Dear Customer, Rs.29.00 has been successfully debited from your Kotak Bank Account ending XXXX on 21-12-26 to Example Services India Pvt Ltd under UPI Reference Number (RRN) 635500000001. Need assistance? Phone Banking: Call us'
@@ -185,8 +185,37 @@ test('banks in the Emirates count only for dirham accounts', () => {
   const h = from => [{ name: 'From', value: from }, { name: 'Authentication-Results', value: 'mx.google.com; dmarc=pass header.from=x' }]
   assert.equal(fromBank(h('ENBD <alerts@emiratesnbd.com>'), true), 'emiratesnbd.com'); assert.equal(fromBank(h('ENBD <alerts@emiratesnbd.com>')), null)
   assert.equal(fromBank(h('x@notemiratesnbd.com'), true), null)
-  assert.ok(QUERY_AED.includes('emiratesnbd.com') && QUERY_AED.includes('kotak.com') && QUERY_AED.includes('{purchase debited'))
+  assert.ok(QUERY_AED.includes('emiratesnbd.com') && QUERY_AED.includes('kotak.com') && QUERY_AED.includes('{purchase "credit card" debited'))
 })
 test('dirham mode reads every rupee wording exactly as before', () => {
   assert.deepEqual(parseAlert(UPI, at, true), parseAlert(UPI, at))
+})
+
+// ---- credit card spends in dirham accounts: real ICICI and Axis wordings, with made-up details ----
+const LIMITS = ' The Available Credit Limit on your card is INR 11,111.11 and Total Credit Limit is INR 99,000.00. The above limits are a total of the limits of all the Credit Cards issued to the primary card holder, including any supplementary cards. In case you have not done this transaction, to report it please call us. Never share your OTP, URN, CVV or passwords with anyone. Discover a new way of paying your Credit Card bills from your bank account.'
+const icici = (amt, info) => `Dear Customer, Your ICICI Bank Credit Card XX0000 has been used for a transaction of ${amt} on Dec 20, 2026 at 03:10:11. Info: ${info}.` + LIMITS
+const axis = (amt, shop) => `<style>x{}</style><p>21-12-2026</p><p>Dear Test Person,</p><p>Here's the summary of your Axis Bank Credit Card Transaction:</p><table><tr><td><img alt="x"></td><td>Transaction Amount:<br>${amt}</td></tr><tr><td>Merchant Name:<br>${shop}</td></tr><tr><td>Axis Bank Credit Card No.<br>XX0000</td></tr><tr><td>Date &amp; Time:<br>20-12-2026, 17:20:05 IST</td></tr><tr><td>Available Limit*:<br>INR 22222.22</td></tr><tr><td>Total Credit Limit*:<br>INR 99000</td></tr></table><p>*The information above includes the available and total credit limit across all of your Axis Bank credit cards.</p><p>If this transaction was not intiated by you: SMS BLOCK</p>`
+const viaMail = html => bodyText({ mimeType: 'text/html', body: { data: enc(html) } })
+test('ICICI and Axis card spends', () => {
+  const want = { dir: 'out', amount: 41.5, who: 'TEST CABS', date: '2026-12-20', rrn: null, cur: 'AED' }
+  assert.deepEqual(parseAlert(viaMail('<p>' + icici('AED 41.50', 'TEST CABS') + '</p>'), at, true), want)
+  assert.deepEqual(parseAlert(viaMail(axis('AED 41.5', 'Test Cabs')), at, true), { ...want, who: 'Test Cabs' })
+  assert.equal(parseAlert(icici('AED 1,041.50', 'SHOP.AE L.L.C DUBAI'), at, true).amount, 1041.5)
+  assert.equal(parseAlert(icici('AED 1,041.50', 'SHOP.AE L.L.C DUBAI'), at, true).who, 'SHOP.AE L.L.C DUBAI')
+})
+test('card spends in rupees are converted, and other currencies are listed, not guessed', () => {
+  for (const t of [icici('INR 1,000.00', 'SHOP'), viaMail(axis('INR 1000', 'SHOP'))]) {
+    const x = parseAlert(t, at, true)
+    assert.deepEqual([x.amount, x.cur, toAed(x, RATES).amount, toAed(x, RATES).memo], [1000, undefined, 40, '₹1,000'])
+  }
+  for (const t of [icici('USD 9.99', 'SHOP'), viaMail(axis('USD 9.99', 'SHOP'))]) { assert.equal(parseAlert(t, at, true), null); assert.ok(looksLikeAlert(t, true)) }
+})
+test('card spends stay out of rupee accounts, and declined ones out of all', () => {
+  for (const t of [icici('AED 41.50', 'SHOP'), icici('INR 41.50', 'SHOP'), viaMail(axis('INR 41.5', 'SHOP'))]) assert.equal(parseAlert(t, at), null)
+  assert.equal(parseAlert(viaMail(axis('AED 41.5', 'SHOP').replace('Transaction:', 'Transaction: declined')), at, true), null)
+})
+test('paying the card bill is not a second payment', () => {
+  for (const who of ['CRED Club', 'cred.club@axisb', 'CRED', 'ICICI Credit Card', 'CC Payment']) assert.ok(isCardBill({ dir: 'out', who }), who)
+  for (const who of ['Credence Books', 'SACRED HEART SCHOOL', 'Card Factory', '']) assert.ok(!isCardBill({ dir: 'out', who }), who)
+  assert.equal(parseAlert('Rs.5,000.00 has been debited from your account XXXX on 21-12-26 towards ICICI Credit Card payment.', at, true), null)
 })
