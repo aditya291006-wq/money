@@ -2,7 +2,7 @@
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same Google client the app's sign-in uses),
 // and optionally ANTHROPIC_API_KEY, which lets it learn alert formats it has not seen (learn.ts).
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { bankName, bodyText, findExisting, fromBank, isCardBill, istDate, looksLikeAlert, parseAlert, QUERY, QUERY_AED, rateOn, readFormat, statementDays, toAed, typeFor } from './parse.js'
+import { bankName, bodyText, findExisting, fromBank, isCardBill, istDate, looksLikeAlert, maskWording, parseAlert, QUERY, QUERY_AED, rateOn, readFormat, statementDays, toAed, typeFor } from './parse.js'
 import { canLearn, learnFormat } from './learn.ts'
 
 const APP = 'https://money-eta-topaz.vercel.app'
@@ -10,6 +10,9 @@ const REDIRECT = APP + '/'
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/'
 const PER_RUN = 120
+// Offer people to share the masked wording of alerts the app cannot read. Off until the app's owner says yes.
+const SHARE_ON = false
+const SAMPLES_PER_RUN = 5
 const LEARN_PER_USER = 8, LEARN_PER_DAY = 40 // AI calls in 24 hours, to keep the cost small
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
@@ -90,8 +93,9 @@ async function status(uid: string) {
   const next = waiting.find(r => r.domain && r.tries < 1)
   return {
     allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync,
+    ...(SHARE_ON && link ? { share: link.share } : {}),
     unread: waiting.slice(0, 5).map(r => ({ subject: r.subject, received_at: r.received_at, bank: r.domain ? bankName(r.domain) : null })),
-    learn: next && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
+    learn: next && SHARE_ON && link?.share && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
   }
 }
 
@@ -102,7 +106,7 @@ async function access(link: { token_enc: string }) {
 // Works out one unread email's format with AI, saves it for everyone at that bank, and lets the next sync read those emails.
 async function learn(uid: string) {
   const link = await getLink(uid)
-  if (!link || !canLearn() || !(await learnsLeft(uid))) return { learned: false, ...(await status(uid)) }
+  if (!link || !SHARE_ON || !link.share || !canLearn() || !(await learnsLeft(uid))) return { learned: false, ...(await status(uid)) }
   const rows = must(await db.from('mail_seen').select('msg_id, domain').eq('user_id', uid).eq('result', 'unread').lt('tries', 1).order('received_at', { ascending: false }).limit(20))!
   const row = rows.find(r => r.domain)
   if (!row) return { learned: false, ...(await status(uid)) }
@@ -150,8 +154,21 @@ async function disconnect(uid: string) {
   const link = await getLink(uid)
   if (link) {
     try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token: await open(link.token_enc) }) }) } catch (e) { console.error('revoke', String(e)) }
+    must(await db.from('mail_samples').delete().eq('user_id', uid))
     must(await db.from('mail_links').delete().eq('user_id', uid))
   }
+  return status(uid)
+}
+
+// The person's own choice. Turning it off also removes what they shared.
+async function share(uid: string, on: boolean) {
+  if (!SHARE_ON) throw new Fail('This is not available yet.')
+  must(await db.from('mail_links').update({ share: on }).eq('user_id', uid))
+  if (on) {
+    // read the ones waiting again, now keeping their wording
+    must(await db.from('mail_seen').delete().eq('user_id', uid).eq('result', 'unread'))
+    must(await db.from('mail_links').update({ last_sync: null }).eq('user_id', uid))
+  } else must(await db.from('mail_samples').delete().eq('user_id', uid))
   return status(uid)
 }
 
@@ -188,7 +205,7 @@ async function sync(uid: string) {
     const mails = msgs.map(m => { const headers = m.payload?.headers ?? []; return { m, headers, ms: Number(m.internalDate), domain: fromBank(headers, aed) as string | null } })
     const known = await formats([...new Set(mails.map(x => x.domain).filter(Boolean))] as string[])
     const covered = statementDays(existing)
-    const rows = new Map<string, Record<string, unknown>>(), log = []
+    const rows = new Map<string, Record<string, unknown>>(), log = [], samples = []
     const rates = aed ? await aedRates(istDate(from)) : []
     for (const { m, headers, ms, domain } of mails) {
       const rec = { user_id: uid, msg_id: m.id, received_at: new Date(ms).toISOString(), result: 'ignored', entry_id: null as string | null, subject: null as string | null, domain }
@@ -198,6 +215,7 @@ async function sync(uid: string) {
         if (!looksLikeAlert(text, aed)) continue // offers, OTPs, card bills
         rec.result = 'unread'
         rec.subject = (domain ? '' : 'Not confirmed as a bank: ') + String(headers.find((h: { name: string }) => h.name.toLowerCase() === 'subject')?.value ?? '').replace(/\d{3,}/g, '…').slice(0, 120)
+        if (SHARE_ON && link.share && domain && samples.length < SAMPLES_PER_RUN) samples.push({ user_id: uid, msg_id: m.id, domain, wording: maskWording(text) })
         continue
       }
       if (got.date < link.since) continue
@@ -214,6 +232,8 @@ async function sync(uid: string) {
     // ignoreDuplicates: an entry the user already edited or deleted is never brought back
     if (rows.size) added.push(...must(await db.from('entries').upsert([...rows.values()], { onConflict: 'user_id,id', ignoreDuplicates: true }).select('id'))!.map(r => r.id))
     must(await db.from('mail_seen').upsert(log, { onConflict: 'user_id,msg_id', ignoreDuplicates: true }))
+    // never let this stop the person's payments from being added
+    if (samples.length) { const { error } = await db.from('mail_samples').upsert(samples, { onConflict: 'user_id,msg_id', ignoreDuplicates: true }); if (error) console.error('samples', error.message) }
   }
   const more = fresh.length > batch.length
   must(await db.from('mail_links').update({ expired: false, ...(more ? {} : { last_sync: startedAt }) }).eq('user_id', uid))
@@ -236,6 +256,7 @@ Deno.serve(async req => {
     }
     if (body.action === 'connect') return json(await connect(user.id, String(body.code ?? '')))
     if (body.action === 'sync') return json(await sync(user.id))
+    if (body.action === 'share') return json(await share(user.id, body.on === true))
     if (body.action === 'learn') return json(await learn(user.id))
     return json({ error: 'Bad request' }, 400)
   } catch (e) {

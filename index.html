@@ -236,6 +236,7 @@ p{margin:0}
       <div class="bkrow"><button class="pill pri" id="mailGo"></button><button class="pill" id="mailOff" style="display:none">Disconnect</button></div>
       <div class="ihint" id="mailMsg" role="status"></div>
       <div class="ihint" id="mailUnread"></div>
+      <label class="ihint" id="mailShare" hidden style="display:flex;gap:10px;align-items:flex-start;margin-top:12px"><input type="checkbox" id="mailShareIn" style="width:20px;height:20px;flex:none;margin:0"><span>Help the app learn my bank’s emails. When it can’t read an alert, share that email’s wording with the app’s owner and Claude AI so it can be added. Names, numbers and amounts are replaced on the server before anything is kept. Turn this off any time and what you shared is deleted.</span></label>
     </div>
   </section>
   <section id="v-backup" hidden>
@@ -1103,11 +1104,12 @@ if(/\.vercel\.app$/.test(location.hostname)){
     if(!mail||!mail.allowed)return
     const on=mail.connected&&!mail.expired
     const day=k=>new Date(k+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})
-    $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. If your bank’s emails are new to the app, one sample is sent to Claude AI to learn the format, with long numbers like your account number disguised. The app is still in testing, so its owner has to add your Gmail address first.'
+    $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. The app is still in testing, so its owner has to add your Gmail address first.'
       :mail.expired?'Google has ended the connection to '+mail.email+'. Connect again to carry on. Nothing is lost.'
       :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards'+'.'+(curNow==='AED'?' Payments in rupees are changed to dirhams at that day’s exchange rate.':'')+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
     $('mailGo').textContent=on?'Check now':mail.expired?'Connect again':'Connect Gmail'
     $('mailOff').style.display=mail.connected?'':'none'
+    const sh=on&&typeof mail.share==='boolean';$('mailShare').hidden=!sh;$('mailShare').style.display=sh?'flex':'none';$('mailShareIn').checked=!!mail.share
     const un=mail.unread||[]
     $('mailUnread').textContent=un.length&&!mail.learn?'Not added, because the app can’t read this wording yet: '+un.map(x=>(x.bank?x.bank+' ':'')+'“'+x.subject+'” ('+new Date(x.received_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+')').join(', '):''
   }
@@ -1155,6 +1157,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     $('mailGo').disabled=false
   }
   $('mailOff').onclick=async()=>{try{mailShow(await mailCall({action:'disconnect'}));mailMsg('Disconnected. Your entries stay as they are.')}catch(e){mailMsg(e.message,true)}}
+  $('mailShareIn').onchange=async()=>{const on=$('mailShareIn').checked;try{mailShow(await mailCall({action:'share',on}));if(on)mailSync(true);else mailMsg('Turned off. What you shared is deleted.')}catch(e){$('mailShareIn').checked=!on;mailMsg(e.message,true)}}
   setInterval(()=>{if(!document.hidden)mailSync()},120e3)
 
   // ---- name + welcome ----

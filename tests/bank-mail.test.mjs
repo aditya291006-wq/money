@@ -1,7 +1,7 @@
 // Run: node --test tests/*.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, isCardBill, looksLikeAlert, parseAlert, QUERY_AED, readFormat, statementDays, toAed, typeFor } from '../supabase/functions/bank-mail/parse.js'
+import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, isCardBill, looksLikeAlert, maskWording, parseAlert, QUERY_AED, readFormat, statementDays, toAed, typeFor } from '../supabase/functions/bank-mail/parse.js'
 
 const at = Date.parse('2026-12-21T14:35:00Z') // 8:05 PM IST
 const UPI = 'Dear Customer, Rs.29.00 has been successfully debited from your Kotak Bank Account ending XXXX on 21-12-26 to Example Services India Pvt Ltd under UPI Reference Number (RRN) 635500000001. Need assistance? Phone Banking: Call us'
@@ -130,9 +130,10 @@ test('Axis Bank wordings (no real sample)', () => {
 const odd = (a, w, d, r) => `Hello Rahul, Txn: Sum of Rs ${a} moved out as debit from no XX98765432 in favour of ${w} dated ${d} ref ${r}. Balance Rs 9,000.00`
 test('learning: a format learned from one email reads the next one', () => {
   const first = disguise(odd('1,250.50', 'MEERA STORES', '21-12-2026', '635500000099'))
-  assert.ok(!first.includes('98765432') && !first.includes('635500000099') && first.includes('1,250.50') && first.includes('21-12-2026'))
-  const pattern = buildFormat(first, { amount: '1,250.50', phrase: 'moved out as debit', who: 'MEERA STORES', date: '21-12-2026', ref: first.match(/ref (\d+)/)[1] })
-  assert.ok(!/Rahul|MEERA/.test(pattern))
+  assert.ok(!/98765432|635500000099|1,250\.50|21-12-2026|Rahul|MEERA|STORES/i.test(first), first)
+  const [, amount, who, date, ref] = first.match(/Rs ([\d,.]+) moved.* favour of (.*) dated (\S+) ref (\d+)/)
+  const pattern = buildFormat(first, { amount, phrase: 'moved out as debit', who, date, ref })
+  assert.equal(readFormat({ dir: 'out', pattern }, odd('1,250.50', 'MEERA STORES', '21-12-2026', '635500000099'), at).amount, 1250.5)
   assert.deepEqual(readFormat({ dir: 'out', pattern }, odd('80', 'OTHER PERSON', '20-12-2026', '635400000011'), at), { dir: 'out', amount: 80, who: 'OTHER PERSON', date: '2026-12-20', rrn: '635400000011' })
   assert.equal(readFormat({ dir: 'out', pattern }, 'Your balance is Rs 9,000.00', at), null)
 })
@@ -325,4 +326,20 @@ test('ICICI debit card used at a machine', () => {
   const a = parseAlert(t('INR'), at), b = parseAlert(t('AED'), at, true)
   assert.deepEqual([a.dir, a.amount, a.date, a.cash], ['out', 200, D21, true])
   assert.deepEqual([b.dir, b.amount, b.date, b.cash, b.cur], ['out', 200, D21, true, 'AED'])
+})
+
+test('shared wording holds nothing about the person', () => {
+  const t = maskWording('Dear Asha Rao, Rs.1,250.50 has been remitted from your A/c XX4321 to MEERA STORES, Dadar (VPA meera.s@okaxis) on 21-Dec-26. Ref 635500000199. See https://x.example/a?id=77 or mail asha@example.com. आशा')
+  assert.ok(!/asha|rao|meera|stores|dadar|okaxis|example|आशा|[0-8]/i.test(t), t)
+  assert.ok(t.includes('Rs.9,999.99 has been remitted from your A/c X9999 to Xxxx Xxxx'), t)
+  assert.ok(t.includes('99-Dec-99') && t.includes('Ref 999999999999'), t)
+})
+
+test('learning: a name next to the amount does not end up in the format', () => {
+  const mail = (n, a, w) => `Dear ${n}, Rs ${a} moved out as debit to ${w} on 21-12-2026.`
+  const d = disguise(mail('Asha Rao', '40.00', 'MEERA STORES')), [, amount, who, date] = d.match(/Rs ([\d.]+) .* to (.*) on (.*)\.$/)
+  const pattern = buildFormat(d, { amount, phrase: 'moved out as debit', who, date })
+  assert.ok(!/asha|rao|meera|[qzjvw]{6}/i.test(pattern), pattern)
+  const x = readFormat({ dir: 'out', pattern }, mail('Vijay Kumar Singh', '75.00', 'TEA SHOP'), at)
+  assert.deepEqual([x.amount, x.who, x.date], [75, 'TEA SHOP', '2026-12-21'])
 })

@@ -314,7 +314,10 @@ export function looksLikeAlert(text, aed = false) {
 }
 
 // ---- learned formats: the email's own words, with the changing parts left open ----
-const lit = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[Xx*\\]*\d[\dXx*]*/g, '[\\dXx*]+').replace(/\s+/g, '\\s+')
+const HIDDEN = 'qzjvw'
+const HID = new RegExp(`[${HIDDEN}]{6}(?:[\\s.,'&-]+[${HIDDEN}]{6})*`, 'gi')
+const lit = s => s.split(HID).map(lit1).join('.{1,60}?')
+const lit1 = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[Xx*\\]*\d[\dXx*]*/g, '[\\dXx*]+').replace(/\s+/g, '\\s+')
 const HOLE = { amount: '(?<amount>[\\d,]+(?:\\.\\d{1,2})?)', who: '(?<who>.{1,80}?)', date: '(?<date>.{5,30}?)', ref: '(?<ref>[A-Za-z0-9]{6,24})' }
 
 // parts: exact pieces copied from text: {amount, phrase, who, date, ref}. phrase is the wording that says money moved, and
@@ -335,7 +338,7 @@ export function buildFormat(text, parts) {
     spots.push({ k, i, n: v.length })
   }
   const phrase = (parts.phrase || '').replace(/\s+/g, ' ').trim(), ph = phrase.length > 4 ? near(phrase) : -1
-  if (ph < 0 || Math.abs(ph - at) > 200) return null
+  if (ph < 0 || Math.abs(ph - at) > 200 || !/[a-z]{4}/i.test(phrase.replace(HID, ''))) return null
   spots.sort((a, b) => a.i - b.i)
   for (let i = 1; i < spots.length; i++) if (spots[i].i < spots[i - 1].i + spots[i - 1].n) return null
   const first = spots[0], last = spots[spots.length - 1], end = Math.max(last.i + last.n, ph + phrase.length)
@@ -347,6 +350,18 @@ export function buildFormat(text, parts) {
 }
 const lit0 = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+// Wording kept so an unknown format can be added later, with nothing about the person in it. Only common banking words from
+// this list are kept. Every other word (names, shops, places) becomes Xxxx, every digit 9, and addresses and links go.
+const PLAIN = new Set(('c see jan feb mar apr may jun jul aug sep oct nov dec moved sum favour gone left added favouring against hereby dt acc ending transacted a abhyudaya about above ac account accounts acct across added address advise after against alert alerts all already also always am amount amt an and any app application approved are as assistance at atm au auto autopay avail available avbl avl axis bal balance bandhan bank banking baroda base been being below beneficiary bill biller block bob boi bom branch business but by call can canara cannot card cash cdm central centre channel charge charged charges cheque chq clear cleared clearing click clr code collect complete completed confirm contact continue cosmos cr credit credited credits current customer cut date dated day days dear debit debited debits deducted deposit deposited description desk details did digital direct disclaimer dispute do does done down dr due during ecs effected email emails emi ended ending enquiry executed failed federal fee feel first fixed following for fraud free from fund funds gateway generated getting greetings had has have hdfc hello help helpline here hi hours however hrs icici id idbi idfc if ifsc immediately imobile imps in india indian indusind info inform information initiated inr instantly instruction interest internet into is issue ist it its ka kindly kotak last ledger limit limited linked ltd machine made mahabank maharashtra mail maintained mandate manner may merchant message mobile mobilebanking mode money mr mrs ms my nach name narration national near neft net netbanking never new nkgsb no not note notification now number of on one online only or order otp our out over paid particulars party password pay payee payer paying payment payments per phone pin please pm pnb pos post posted procedure processed punjab purchase query rbl re reach receipt received recent record recurring ref reference refund refunded regarding regards registered remark remarks remitted remitter reply report request requested reversal reversed rrn rs rtgs rupees salary saraswat saving savings sbi secure security self send sender sent service services settled share shared si sincerely sms spent standing state statement status subject success successful successfully such summary support svc system team terminal thank thanks that the their then there these this through thru till time tjsb to toll towards transaction transactions transfer transferred trf trxn txn type umrn unauthorised unauthorized under union unique up upi upto us use used user using utr value via view visit vpa was we website welcome were whatsapp while will wish with withdrawal withdrawn withdrew within world would yes yono you your yours').split(' '))
+const keep = w => PLAIN.has(w.toLowerCase())
+export function maskWording(text) {
+  const t = text.replace(/\s+/g, ' ')
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, '[link]').replace(/[^\s@:(<]+@[^\s)>,]+/g, 'xxx@xxx').replace(/\p{Nd}/gu, '9')
+    .replace(/[\p{L}\p{M}]+/gu, w => keep(w) || w === 'xxx' || w === 'link' ? w : /^[Xx]+$/.test(w) ? 'X' : 'Xxxx')
+  const m = t.match(/(?:Rs\.?|INR\.?|AED|Dhs?\.?|₹)\s*9/i), i = m ? m.index : 0
+  return t.slice(Math.max(0, i - 400), i + 800).trim()
+}
+
 export function readFormat(f, text, ms) {
   const m = text.replace(/\s+/g, ' ').match(new RegExp(f.pattern, 'i'))
   if (!m) return null
@@ -357,10 +372,14 @@ export function readFormat(f, text, ms) {
   return x
 }
 
-// Swaps long numbers (accounts, references, phones) for made-up ones of the same length before an email is shown to the AI.
-export function disguise(text, digit = () => Math.floor(Math.random() * 10)) {
-  return text.replace(/\s+/g, ' ').replace(/https?:\/\/\S+/g, '[link]')
-    .replace(new RegExp(`(${CUR}[\\d,]+(?:\\.\\d+)?)|\\d{4,}`, 'gi'), (all, money) => money || /^20[2-9]\d$/.test(all) ? all : all.replace(/\d/g, digit))
+// What the AI is shown: common banking words stay, every other word (names, shops, places, addresses) becomes made-up letters
+// from HIDDEN, and every digit, amounts too, is swapped. The pattern built from this is then tried on the real email.
+export function disguise(text, pick = n => Math.floor(Math.random() * n)) {
+  const word = () => { let w = ''; while (w.length < 6) w += HIDDEN[pick(HIDDEN.length)]; return w }
+  return text.replace(/\s+/g, ' ').replace(/(?:https?:\/\/|www\.)\S+/gi, ' ')
+    .replace(/[^\s@:(<]+@[^\s)>,]+/g, word)
+    .replace(/\p{Nd}+/gu, n => n.replace(/\p{Nd}/gu, (d, i) => i ? pick(10) : 1 + pick(9)))
+    .replace(/[\p{L}\p{M}]+/gu, w => keep(w) || new RegExp(`^[${HIDDEN}]{6}$`).test(w) ? w : /^[Xx]+$/.test(w) ? 'XX' : w === w.toUpperCase() ? word().toUpperCase() : word())
 }
 
 // A payment is never Household by its size: it starts as Personal, and the app asks the person (Yash's choice, 2026-12-23).
