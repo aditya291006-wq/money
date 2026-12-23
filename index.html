@@ -63,7 +63,7 @@ p{margin:0}
 [data-theme=dark] .dn i{transform:translateX(42px)}
 [data-theme=dark] .dn span:nth-child(2),[data-theme=dark] .dn b:first-child,[data-theme=light] .dn span:first-child,[data-theme=light] .dn b:nth-child(2){opacity:0}
 .bal{margin:14px 0;border-radius:24px;padding:20px;background:linear-gradient(135deg,var(--h1),var(--h2));color:var(--hink)}
-.bal b{display:block;font:700 clamp(34px,11.5vw,46px)/1.1 var(--serif);margin:4px 0;font-variant-numeric:tabular-nums}.bal .neg{color:var(--hneg)}
+.bal b{display:block;font:700 clamp(34px,11.5vw,46px)/1.1 var(--serif);margin:4px 0;font-variant-numeric:tabular-nums}.bal .neg{color:var(--hneg)}[data-cur=AED] .bal b{font-size:clamp(28px,9vw,38px)}
 .mline{margin:-4px 4px 12px;font-size:14px;color:var(--mute)}.mline button{border:0;background:none;padding:0 0 0 4px;min-height:44px;font-weight:700;color:var(--acc);text-decoration:underline}
 .c{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:15px;margin-bottom:12px}
 .c.new{border:2px solid var(--acc)}
@@ -265,7 +265,10 @@ p{margin:0}
   // money types. sign: does it add to the balance (1) or lower it (-1)
   var TYPES={received:{label:'Received',sign:1,color:'var(--g)'},personal:{label:'Personal',sign:-1,color:'var(--b)'},household:{label:'Household',sign:-1,color:'var(--o)'},investment:{label:'Investment',sign:-1,color:'var(--y)'},cashout:{label:'Cash withdrawn',sign:-1,color:'var(--p)'},cashin:{label:'Cash deposited',sign:1,color:'var(--t)'}};
   var KEYS=Object.keys(TYPES);
-  var fmt=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0,maximumFractionDigits:2});
+  // the currency belongs to the signed-in account (user_settings.currency). Amounts are never converted.
+  var CURS={INR:{loc:'en-IN',sym:'₹'},AED:{loc:'en-AE',sym:'AED '}},cur='INR',fmt;
+  function useCur(c){cur=CURS[c]?c:'INR';document.documentElement.dataset.cur=cur;fmt=new Intl.NumberFormat(CURS[cur].loc,{style:'currency',currency:cur,minimumFractionDigits:0,maximumFractionDigits:2})}
+  try{useCur(localStorage.getItem('mt-cur'))}catch(e){useCur('INR')}
   var $=function(i){return document.getElementById(i)};
   var entries={}, pending={}, store=null, LSKEY='money-tracker-entries-v1';
   var CATS=[];try{CATS=JSON.parse(localStorage.getItem('mt-cats')||'[]').filter(okCat)}catch(e){CATS=[]}
@@ -371,12 +374,13 @@ p{margin:0}
   }
   function drawMailLine(){
     var m=mailState,L=$('mailLine');L.textContent='';L.hidden=!m||!m.allowed;if(L.hidden)return;
-    if(!m.connected||m.expired){L.appendChild(document.createTextNode(m.expired?'Google ended the link to your bank emails.':'Bank emails aren’t connected yet.'));var b=el('button',null,m.expired?'Connect again':'Connect');b.dataset.v='mail';L.appendChild(b)}
+    if(m.paused)L.textContent='Bank emails are off while the app is in dirhams.';
+    else if(!m.connected||m.expired){L.appendChild(document.createTextNode(m.expired?'Google ended the link to your bank emails.':'Bank emails aren’t connected yet.'));var b=el('button',null,m.expired?'Connect again':'Connect');b.dataset.v='mail';L.appendChild(b)}
     else L.textContent=m.lastSync?'Bank emails read '+ago(m.lastSync):'Reading your bank emails…';
   }
   function ago(iso){var d=new Date(iso),m=Math.floor((Date.now()-d)/6e4);return m<2?'just now':m<60?m+' minutes ago':(dayKey(d)===todayK?'at ':fd(dayKey(d),{day:'numeric',month:'short'})+', ')+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})}
 
-  function short(n){return n>=99950?(Math.round(n/1e4)/10)+'L':n>=1000?(Math.round(n/100)/10)+'k':String(Math.round(n))}
+  function short(n){return cur!=='INR'&&n>=999950?(Math.round(n/1e5)/10)+'M':cur==='INR'&&n>=99950?(Math.round(n/1e4)/10)+'L':n>=1000?(Math.round(n/100)/10)+'k':String(Math.round(n))}
   function resultsHtml(all){
     var q=S.q.trim().toLowerCase(),pool=(q?all:monthOf(all,S.m)).filter(function(e){return (S.f==='all'||(S.f[0]===':'?e.cat===S.f.slice(1):e.type===S.f))&&(!q||((e.note||'')+' '+(e.memo||'')+' '+(TYPES[e.type]||TYPES.personal).label+' '+labelOf(e)).toLowerCase().indexOf(q)>=0)}).sort(newest);
     return daysHtml(pool.slice(0,300))+(pool.length>300?'<p class="empty">Showing the newest 300 of '+pool.length+'. Type more of the name to narrow it down.</p>':'');
@@ -419,7 +423,7 @@ p{margin:0}
     theme:function(){var L=look(),dark=L.theme!=='light';
       return backHtml('Theme')+'<div class="seg"><button data-mo="dark" class="'+(dark?'on':'')+'" aria-pressed="'+dark+'">Dark</button><button data-mo="light" class="'+(dark?'':'on')+'" aria-pressed="'+!dark+'">Day</button></div>'+LOOKS.map(function(x){var c=dark?x[2]:x[3],on=L.c===x[0];return '<button class="th" data-th="'+x[0]+'" aria-pressed="'+on+'"><span class="mini" style="background:'+c[0]+'" aria-hidden="true"><i style="background:'+c[1]+'"></i><i style="background:'+c[2]+'"></i></span><span>'+x[1]+'</span><b>'+(on?'In use':'')+'</b></button>'}).join('')},
     startb:function(all){var f=all.slice().sort(byTime)[0];
-      return backHtml('Starting balance')+'<div class="c"><p>How much was in your bank before the first entry in the app?</p><label class="big" for="sb">₹<input id="sb" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Starting balance" value="'+(P.start||'')+'"></label><p class="sub">'+(f?'The app’s first entry is on '+fd(f.date,{day:'numeric',month:'long',year:'numeric'})+'. ':'')+'You only set this once.</p><button class="go" id="sbgo">Save</button><p class="sub" id="sbmsg" role="status" style="margin-top:8px"></p></div><div class="c r"><span>Balance in hand</span><b id="sbbal">'+money(P.start+net(sums(all)))+'</b></div>'},
+      return backHtml('Starting balance')+'<div class="c"><p>How much was in your bank before the first entry in the app?</p><label class="big" for="sb">'+CURS[cur].sym+'<input id="sb" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Starting balance" value="'+(P.start||'')+'"></label><p class="sub">'+(f?'The app’s first entry is on '+fd(f.date,{day:'numeric',month:'long',year:'numeric'})+'. ':'')+'You only set this once.</p><button class="go" id="sbgo">Save</button><p class="sub" id="sbmsg" role="status" style="margin-top:8px"></p></div><div class="c r"><span>Balance in hand</span><b id="sbbal">'+money(P.start+net(sums(all)))+'</b></div>'},
     cats:function(all){var n=S.nc,custom=SWATCH.indexOf(n.color)<0;
       return backHtml('Your categories')+'<div class="ents">'+(CATS.map(function(c){var k=all.filter(function(e){return e.cat===c.id}).length;return '<div class="ent"><i style="--k:'+c.color+';color:'+inkFor(c.color)+'" aria-hidden="true">'+esc(Array.from(c.name)[0].toUpperCase())+'</i><span>'+esc(c.name)+'<small>Counts in '+TYPES[c.parent].label+' · '+k+' payment'+(k===1?'':'s')+'</small></span><button class="rm" data-rm="'+c.id+'" aria-label="Remove '+esc(c.name)+'">Remove</button></div>'}).join('')||'<p class="empty">No categories of your own yet.</p>')+'</div>'+
       '<div class="c" style="margin-top:14px"><b>Add a category</b><input class="f" id="ncn" maxlength="18" autocomplete="off" placeholder="Name, e.g. Eating out" aria-label="Category name" value="'+esc(n.name)+'" style="margin-top:10px"><p class="sub" style="margin-top:12px">Counts in</p><div class="seg" style="margin-top:4px">'+['personal','household'].map(function(t){return '<button data-par="'+t+'" class="'+(n.parent===t?'on':'')+'" aria-pressed="'+(n.parent===t)+'">'+TYPES[t].label+'</button>'}).join('')+'</div><div class="sw">'+SWATCH.map(function(c,i){return '<button data-sw="'+c+'" style="--k:'+c+'" aria-label="Colour '+(i+1)+'" aria-pressed="'+(n.color===c)+'"></button>'}).join('')+'<label class="'+(custom?'on':'')+'" style="--k:'+n.color+'">+<input type="color" id="ncc" value="'+n.color+'" aria-label="Pick any colour"></label></div><button class="go" id="ncgo" style="margin-top:14px">Add category</button><p class="sub" id="ncmsg" role="status" style="margin-top:8px"></p></div>'+
@@ -475,7 +479,7 @@ p{margin:0}
   function paintSheet(){
     var e=ed.e,h='<form id="form">';
     if(ed.add){
-      h+='<div class="r" style="align-items:center"><span class="ph">Add by hand</span><button type="button" class="sq" id="shut" aria-label="Close">×</button></div><label class="big" for="amt">₹<input id="amt" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Amount" value="'+esc(ed.amt)+'"></label><input class="f" id="note" maxlength="80" autocomplete="off" placeholder="Paid to" aria-label="Paid to" value="'+esc(ed.text)+'"><input class="f" type="date" id="date" max="'+todayK+'" value="'+esc(e.date)+'" aria-label="Date" style="margin-top:8px"><div class="cats">'+picksHtml(KEYS,null,'data-t')+'</div><p class="sub" id="msg" role="status" style="text-align:center;margin-top:10px">Tap a category to save.</p>';
+      h+='<div class="r" style="align-items:center"><span class="ph">Add by hand</span><button type="button" class="sq" id="shut" aria-label="Close">×</button></div><label class="big" for="amt">'+CURS[cur].sym+'<input id="amt" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Amount" value="'+esc(ed.amt)+'"></label><input class="f" id="note" maxlength="80" autocomplete="off" placeholder="Paid to" aria-label="Paid to" value="'+esc(ed.text)+'"><input class="f" type="date" id="date" max="'+todayK+'" value="'+esc(e.date)+'" aria-label="Date" style="margin-top:8px"><div class="cats">'+picksHtml(KEYS,null,'data-t')+'</div><p class="sub" id="msg" role="status" style="text-align:center;margin-top:10px">Tap a category to save.</p>';
     }else{
       var n=nameOf(e),types=bank(e)?KEYS.filter(function(t){return (TYPES[t].sign>0)===isIn(e)}):KEYS,aft=runBal(list())[e.id];
       h+='<div class="r" style="align-items:center"><span class="ph">'+esc(n)+'</span><button type="button" class="sq" id="shut" aria-label="Close">×</button></div><div class="n'+(isIn(e)?' pos':'')+'">'+(isIn(e)?'+':'−')+fmt.format(e.amount)+'</div><p class="sub" style="margin-bottom:12px">'+fd(e.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+(clock(e)?', '+clock(e):'')+' · '+(e.src==='mail'?'from a bank email':e.src==='stmt'?'from a statement':'added by hand')+(aft==null?'':'<br>Balance after: '+money(aft))+'</p>'+
@@ -486,7 +490,7 @@ p{margin:0}
     $('sheet').innerHTML=h+'</form>';
   }
   function readSheet(){ed.text=$('note').value;if(ed.add){ed.amt=$('amt').value;ed.e.date=$('date').value}else{var r=$('rem');if(r)ed.all=r.checked}}
-  function parseAmt(s){s=s.replace(/[,\s₹]/g,'');if(!/^(\d+\.?\d*|\.\d+)$/.test(s))return NaN;return Math.round(parseFloat(s)*100)/100}
+  function parseAmt(s){s=s.replace(/[,\s₹]|aed/gi,'');if(!/^(\d+\.?\d*|\.\d+)$/.test(s))return NaN;return Math.round(parseFloat(s)*100)/100}
   function saveNew(v){
     readSheet();var a=parseAmt(ed.amt),k=ed.e.date;
     if(!(a>0)){$('msg').textContent='Type an amount first.';$('amt').focus();return}
@@ -592,7 +596,7 @@ p{margin:0}
     if(t.cashin)line('Cash deposited','+'+money(t.cashin),'','in');
     line(live?'Balance now':'Balance at the end',money(close),'end');
     B.appendChild(S);
-    if(hxMonth===firstM&&all.length&&!P.start)B.appendChild(el('div','ihint','This is your first month in the app, so it starts from ₹0. To count money already in your bank before that, open Menu, then Starting balance.'));
+    if(hxMonth===firstM&&all.length&&!P.start)B.appendChild(el('div','ihint','This is your first month in the app, so it starts from '+money(0)+'. To count money already in your bank before that, open Menu, then Starting balance.'));
     if(!rows.length){B.appendChild(el('div','empty','No transactions in '+name+'.'));box.scrollTop=top;return}
 
     // where the money went, biggest first
@@ -626,8 +630,10 @@ p{margin:0}
     var show=hxFilter==='all'?rows.slice():rows.filter(function(e){return e.type===hxFilter||e.cat===hxFilter});
     if(hxNewest)show.reverse();
     var L=el('div','list'),T=el('table','hxt'),hd=el('thead'),hr=el('tr'),bd=el('tbody');
-    ['Date','Details','Amount','Balance'].forEach(function(x,i){var c=el('th',i>1?'r':null,x);c.scope='col';hr.appendChild(c)});hd.appendChild(hr);T.appendChild(hd);
-    function edge(a,b){var r=el('tr','edge'),c=el('td',null,a);c.colSpan=3;r.appendChild(c);r.appendChild(el('td','r',b));bd.appendChild(r)}
+    ['Date','Details',cur==='INR'?'Amount':'Amount ('+cur+')','Balance'].forEach(function(x,i){var c=el('th',i>1?'r':null,x);c.scope='col';hr.appendChild(c)});hd.appendChild(hr);T.appendChild(hd);
+    // a longer currency name goes in the heading, so the four columns still fit a phone
+    function cell(t){return cur==='INR'?t:t.replace(/AED\s*/,'')}
+    function edge(a,b){var r=el('tr','edge'),c=el('td',null,a);c.colSpan=3;r.appendChild(c);r.appendChild(el('td','r',cell(b)));bd.appendChild(r)}
     if(hxFilter==='all'&&!hxNewest)edge('Balance at the start',money(open));
     show.forEach(function(e){
       var r=el('tr'),d=el('td',null,hxRowDay(e)),w=el('td','w'),who=whoOf(e),lab=labelOf(e),inn=isIn(e);
@@ -635,7 +641,7 @@ p{margin:0}
       if(e.src!=='stmt')d.appendChild(el('small',null,new Date(e.ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})));
       w.appendChild(document.createTextNode(who||lab));if(who)w.appendChild(el('small',null,lab));
       if(e.memo)w.appendChild(el('small',null,e.memo));
-      r.appendChild(d);r.appendChild(w);r.appendChild(el('td','r amtc'+(inn?' in':''),(inn?'+':'−')+fmt.format(e.amount)));r.appendChild(el('td','r',money(after[e.id])));bd.appendChild(r);
+      r.appendChild(d);r.appendChild(w);r.appendChild(el('td','r amtc'+(inn?' in':''),(inn?'+':'−')+cell(fmt.format(e.amount))));r.appendChild(el('td','r',cell(money(after[e.id]))));bd.appendChild(r);
     });
     if(hxFilter==='all'&&hxNewest)edge('Balance at the start',money(open));
     if(hxFilter!=='all')edge('Total · '+show.length+(show.length===1?' transaction':' transactions'),money(show.reduce(function(a,e){return a+e.amount},0)));
@@ -696,7 +702,7 @@ p{margin:0}
   function parseNum(v){
     if(typeof v==='number')return isFinite(v)?{n:Math.abs(v),neg:v<0,side:null}:null;
     if(typeof v!=='string')return null;
-    var m=v.trim().match(/^(?:₹|rs\.?|inr)?\s*(\(|-)?\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*\)?\s*(dr|cr)?\.?$/i);
+    var m=v.trim().match(/^(?:₹|rs\.?|inr|aed)?\s*(\(|-)?\s*(?:₹|rs\.?|inr|aed)?\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*\)?\s*(dr|cr)?\.?$/i);
     if(!m)return null;
     var n=parseFloat(m[2].replace(/,/g,''));if(!isFinite(n))return null;
     return {n:n,neg:!!m[1],side:m[3]?(m[3].toLowerCase()==='dr'?'out':'in'):null};
@@ -868,7 +874,7 @@ p{margin:0}
     var bar=el('div','ibar');
     function setAll(c){rows.forEach(function(r){if(!r.choice)r.choice=c});renderImp()}
     var p1=el('button','pill','Rest → Personal'),p2=el('button','pill','Rest → Household');
-    var p3=el('button','pill','Over ₹500 → Household, rest → Personal');
+    var p3=el('button','pill','Over '+fmt.format(500)+' → Household, rest → Personal');
     p3.disabled=!todo;p3.addEventListener('click',function(){rows.forEach(function(r){if(!r.choice)r.choice=r.amt>500?'household':'personal'});renderImp()});
     p1.disabled=p2.disabled=!todo;
     p1.addEventListener('click',function(){setAll('personal')});p2.addEventListener('click',function(){setAll('household')});
@@ -1026,10 +1032,11 @@ p{margin:0}
     cats:function(){return CATS.slice()},
     setCats:function(a){CATS=a.filter(okCat);saveCats(true);if(imp)renderImp();render()},
     prefs:function(){return P},
+    setCur:function(c){useCur(c);try{localStorage.setItem('mt-cur',cur)}catch(e){}if(imp)renderImp();render(true)},
     // what is saved in the account wins; without anything saved there, this phone's own settings stay
     setPrefs:function(p,merge){var n=okPrefs(p);if(merge){if(!n.start)n.start=P.start;n.lim=Object.assign({},P.lim,n.lim);n.rules=Object.assign({},P.rules,n.rules)}if(!n.from)n.from=P.from;P=n;writePrefs();applyRules();render()},
     mail:function(m){mailState=m;drawMailNone();if(view==='home')drawMailLine()},
-    wipe:function(){shut();entries={};CATS=[];P=okPrefs(null);P.from=new Date().toISOString();writePrefs();lsWrite();snap();saveCats(true);imp=null;renderImp();go('home')}};
+    wipe:function(){shut();useCur('INR');try{localStorage.removeItem('mt-cur')}catch(e){}entries={};CATS=[];P=okPrefs(null);P.from=new Date().toISOString();writePrefs();lsWrite();snap();saveCats(true);imp=null;renderImp();go('home')}};
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 })();
 </script>
@@ -1040,8 +1047,8 @@ if(/\.vercel\.app$/.test(location.hostname)){
   let back=null
   {const u=new URLSearchParams(location.search);if(u.has('state')&&(u.has('code')||u.has('error'))){back={code:u.get('code'),state:u.get('state')};history.replaceState(null,'',location.pathname)}}
   const show=on=>{if(on){$('gbtn').disabled=false;$('gtxt').textContent='Continue with Google';window.helloOn('login')}else window.helloOff('login')}
-  const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}}
-  let sb=null,uid=null,timer=null,busy=false,catsDirty=LS.get('mt-cats-dirty',false),prefsDirty=LS.get('mt-prefs-dirty',false),status=null
+  const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}},raw:k=>{try{return localStorage.getItem(k)}catch(e){return null}}}
+  let sb=null,uid=null,timer=null,busy=false,catsDirty=LS.get('mt-cats-dirty',false),prefsDirty=LS.get('mt-prefs-dirty',false),status=null,curNow=LS.raw('mt-cur')||'INR'
   let outbox=LS.get('mt-outbox',{})
   const setStatus=t=>{if(status)status.textContent=t}
   const queue=rows=>{rows.forEach(r=>{outbox[r.id]=r});LS.set('mt-outbox',outbox);clearTimeout(timer);timer=setTimeout(flush,1500)}
@@ -1074,9 +1081,10 @@ if(/\.vercel\.app$/.test(location.hostname)){
     try{
       let all=[],from=0
       for(;;){const {data,error}=await sb.from('entries').select('*').range(from,from+999);if(error)throw error;all=all.concat(data);if(data.length<1000)break;from+=1000}
-      window.MT.apply(all.filter(r=>!outbox[r.id]).map(fromRow))
-      const {data:st,error:e2}=await sb.from('user_settings').select('categories,prefs').maybeSingle()
+      const {data:st,error:e2}=await sb.from('user_settings').select('categories,prefs,currency').maybeSingle()
       if(e2)throw e2
+      const c=(st&&st.currency)||'INR';if(c!==curNow){curNow=c;window.MT.setCur(c)}
+      window.MT.apply(all.filter(r=>!outbox[r.id]).map(fromRow))
       if(!prefsDirty){if(st&&st.prefs&&st.prefs.from)window.MT.setPrefs(st.prefs);else prefsChanged()}
       if(st&&!catsDirty)window.MT.setCats(st.categories||[])
       setStatus('☁ Synced '+new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}))
@@ -1098,16 +1106,18 @@ if(/\.vercel\.app$/.test(location.hostname)){
     if(!mail||!mail.allowed)return
     const on=mail.connected&&!mail.expired
     const day=k=>new Date(k+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})
-    $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. If your bank’s emails are new to the app, one sample is sent to Claude AI to learn the format, with long numbers like your account number disguised. The app is still in testing, so its owner has to add your Gmail address first.'
+    $('mailGo').style.display=mail.paused?'none':''
+    $('mailInfo').textContent=mail.paused?'Your app is in dirhams. The bank emails it can read are from Indian banks, in rupees, so they aren’t added. That keeps rupees from being counted as dirhams. Add payments by hand from the Menu.'
+      :!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. If your bank’s emails are new to the app, one sample is sent to Claude AI to learn the format, with long numbers like your account number disguised. The app is still in testing, so its owner has to add your Gmail address first.'
       :mail.expired?'Google has ended the connection to '+mail.email+'. Connect again to carry on. Nothing is lost.'
       :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards'+'.'+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
     $('mailGo').textContent=on?'Check now':mail.expired?'Connect again':'Connect Gmail'
     $('mailOff').style.display=mail.connected?'':'none'
     const un=mail.unread||[]
-    $('mailUnread').textContent=un.length&&!mail.learn?'Not added, because the app can’t read this wording yet: '+un.map(x=>(x.bank?x.bank+' ':'')+'“'+x.subject+'” ('+new Date(x.received_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+')').join(', '):''
+    $('mailUnread').textContent=un.length&&!mail.learn&&!mail.paused?'Not added, because the app can’t read this wording yet: '+un.map(x=>(x.bank?x.bank+' ':'')+'“'+x.subject+'” ('+new Date(x.received_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+')').join(', '):''
   }
   async function mailSync(byHand){
-    if(!uid||mailBusy||!navigator.onLine||!mail||!mail.connected||mail.expired)return
+    if(!uid||mailBusy||!navigator.onLine||!mail||!mail.connected||mail.expired||mail.paused)return
     if(!byHand&&Date.now()-mailAt<60e3)return
     mailBusy=true;mailAt=Date.now();$('mailGo').disabled=true;mailMsg('Checking your bank emails…')
     const me=uid;let ids=[]
@@ -1173,7 +1183,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     if(!session||uid===session.user.id)return
     uid=session.user.id
     const owner=LS.get('mt-owner',null)
-    if(owner&&owner!==uid){window.MT.wipe();outbox={};LS.set('mt-outbox',outbox)}
+    if(owner&&owner!==uid){window.MT.wipe();curNow='INR';outbox={};LS.set('mt-outbox',outbox)}
     if(owner!==uid){
       // first sign-in on this phone: upload what is already here (same ids, so no duplicates)
       window.MT.list().forEach(e=>{outbox[e.id]=e});LS.set('mt-outbox',outbox)
@@ -1200,7 +1210,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
     }
     const {data:{session}}=await sb.auth.getSession()
     show(!session);if(session)start(session)
-    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;mail=null;mailShow();mailMsg('');window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-lastname');window.setHead();LS.del('mt-cats-dirty');catsDirty=false;LS.del('mt-prefs-dirty');prefsDirty=false}})
+    sb.auth.onAuthStateChange((ev,s)=>{show(!s);if(s)setTimeout(()=>start(s),0);if(ev==='SIGNED_OUT'){uid=null;mail=null;mailShow();mailMsg('');window.MT.wipe();outbox={};LS.del('mt-outbox');LS.del('mt-owner');LS.del('mt-lastname');curNow='INR';window.setHead();LS.del('mt-cats-dirty');catsDirty=false;LS.del('mt-prefs-dirty');prefsDirty=false}})
     $('gbtn').onclick=async()=>{err.textContent='';const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)err.textContent=error.message}
     addEventListener('online',()=>{flush().then(pull)})
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid){flush().then(pull).then(()=>mailSync());greet()}})

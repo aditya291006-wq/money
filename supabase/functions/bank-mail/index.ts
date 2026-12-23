@@ -60,19 +60,25 @@ const read = (known: Format[], domain: string, text: string, ms: number) => {
   return parseAlert(text, ms)
 }
 
+// Only rupee alerts from Indian banks can be read, so they are never added to an account kept in another currency.
+async function isPaused(uid: string) {
+  const s = must(await db.from('user_settings').select('currency').eq('user_id', uid).maybeSingle())
+  return !!s && s.currency !== 'INR'
+}
+
 async function learnsLeft(uid: string) {
   const day = must(await db.from('mail_formats').select('user_id').gte('created_at', new Date(Date.now() - 864e5).toISOString()).limit(1000))!
   return day.length < LEARN_PER_DAY && day.filter(r => r.user_id === uid).length < LEARN_PER_USER
 }
 
 async function status(uid: string) {
-  const link = await getLink(uid)
+  const link = await getLink(uid), paused = await isPaused(uid)
   const waiting = link ? must(await db.from('mail_seen').select('subject, received_at, domain, tries').eq('user_id', uid).eq('result', 'unread').order('received_at', { ascending: false }).limit(200))! : []
   const next = waiting.find(r => r.domain && r.tries < 1)
   return {
-    allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync,
+    allowed: true, paused, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync,
     unread: waiting.slice(0, 5).map(r => ({ subject: r.subject, received_at: r.received_at, bank: r.domain ? bankName(r.domain) : null })),
-    learn: next && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
+    learn: !paused && next && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
   }
 }
 
@@ -83,7 +89,7 @@ async function access(link: { token_enc: string }) {
 // Works out one unread email's format with AI, saves it for everyone at that bank, and lets the next sync read those emails.
 async function learn(uid: string) {
   const link = await getLink(uid)
-  if (!link || !canLearn() || !(await learnsLeft(uid))) return { learned: false, ...(await status(uid)) }
+  if (!link || await isPaused(uid) || !canLearn() || !(await learnsLeft(uid))) return { learned: false, ...(await status(uid)) }
   const rows = must(await db.from('mail_seen').select('msg_id, domain').eq('user_id', uid).eq('result', 'unread').lt('tries', 1).order('received_at', { ascending: false }).limit(20))!
   const row = rows.find(r => r.domain)
   if (!row) return { learned: false, ...(await status(uid)) }
@@ -139,6 +145,7 @@ async function disconnect(uid: string) {
 async function sync(uid: string) {
   const link = await getLink(uid)
   if (!link) throw new Fail('Gmail is not connected.')
+  if (await isPaused(uid)) return { added: [], more: false, ...(await status(uid)) }
   const startedAt = new Date().toISOString()
   let token: string
   try { token = await access(link) }
