@@ -326,3 +326,9 @@ test('ICICI debit card used at a machine', () => {
   assert.deepEqual([a.dir, a.amount, a.date, a.cash], ['out', 200, D21, true])
   assert.deepEqual([b.dir, b.amount, b.date, b.cash, b.cur], ['out', 200, D21, true, 'AED'])
 })
+
+test('dirham accounts do not sort by amount', () => {
+  assert.equal(typeFor({ dir: 'out', amount: 9000, who: 'x' }, false), 'personal')
+  assert.equal(typeFor({ dir: 'out', amount: 9000, who: 'ZERODHA BROKING' }, false), 'investment')
+  assert.equal(typeFor({ dir: 'in', amount: 9000, who: 'x' }, false), 'received')
+})

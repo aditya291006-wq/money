@@ -879,7 +879,7 @@ p{margin:0}
     p1.addEventListener('click',function(){setAll('personal')});p2.addEventListener('click',function(){setAll('household')});
     var go=el('button','pill pri','Import '+ready.length);go.disabled=!ready.length;go.addEventListener('click',doImport);
     var cx=el('button','pill','Cancel');cx.addEventListener('click',function(){imp=null;renderImp()});
-    bar.appendChild(p3);bar.appendChild(p1);bar.appendChild(p2);bar.appendChild(go);bar.appendChild(cx);b.appendChild(bar);
+    if(cur!=='AED')bar.appendChild(p3);bar.appendChild(p1);bar.appendChild(p2);bar.appendChild(go);bar.appendChild(cx);b.appendChild(bar);
     var chk=imp.chk,badSet={};
     if(chk){
       (chk.bad||[]).forEach(function(i){badSet[i]=1});

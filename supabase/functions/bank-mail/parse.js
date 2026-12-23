@@ -363,11 +363,12 @@ export function disguise(text, digit = () => Math.floor(Math.random() * 10)) {
     .replace(new RegExp(`(${CUR}[\\d,]+(?:\\.\\d+)?)|\\d{4,}`, 'gi'), (all, money) => money || /^20[2-9]\d$/.test(all) ? all : all.replace(/\d/g, digit))
 }
 
-export function typeFor(x) {
+// household: false for accounts that do not sort by amount (dirham accounts, Yash's choice 2026-12-23)
+export function typeFor(x, household = true) {
   if (x.cash) return x.dir === 'in' ? 'cashin' : 'cashout'
   if (x.dir === 'in') return 'received'
   if (/zerodha/i.test(x.who)) return 'investment'
-  return x.amount > 500 ? 'household' : 'personal'
+  return household && x.amount > 500 ? 'household' : 'personal'
 }
 
 // Rates: [{date, rate}] with rupees for one dirham, oldest first. The day's own rate, or the last one before it (weekends, holidays).
