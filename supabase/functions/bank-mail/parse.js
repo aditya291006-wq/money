@@ -299,6 +299,8 @@ const toAmount = s => Math.round(parseFloat(s.replace(/,/g, '')) * 100) / 100
 
 // Is an email we could not read still worth learning? Offers, OTPs, card bills and upcoming payments are not.
 // Only the words around an amount count: many banks mention OTPs, credit cards and offers in the footer of every alert.
+// Kotak's reminder to update an email address talks about alerts but holds no payment
+export const isNotice = subject => /^\s*update your (?:email|e-mail|mobile|contact|kyc|pan)\b/i.test(subject)
 const FOOTER = /\b(?:please )?(?:do not|don't|never) share\b|\b(?:always open|warm regards|regards|disclaimer|terms of use)\b/i
 export function looksLikeAlert(text, aed = false) {
   const t = text.replace(/\s+/g, ' ')

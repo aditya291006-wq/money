@@ -1,7 +1,7 @@
 // Run: node --test tests/*.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, isCardBill, looksLikeAlert, maskWording, parseAlert, QUERY_AED, readFormat, statementDays, toAed, typeFor } from '../supabase/functions/bank-mail/parse.js'
+import { bankName, bodyText, buildFormat, disguise, findExisting, fromBank, isCardBill, isNotice, looksLikeAlert, maskWording, parseAlert, QUERY_AED, readFormat, statementDays, toAed, typeFor } from '../supabase/functions/bank-mail/parse.js'
 
 const at = Date.parse('2026-12-21T14:35:00Z') // 8:05 PM IST
 const UPI = 'Dear Customer, Rs.29.00 has been successfully debited from your Kotak Bank Account ending XXXX on 21-12-26 to Example Services India Pvt Ltd under UPI Reference Number (RRN) 635500000001. Need assistance? Phone Banking: Call us'
@@ -342,4 +342,9 @@ test('learning: a name next to the amount does not end up in the format', () => 
   assert.ok(!/asha|rao|meera|[qzjvw]{6}/i.test(pattern), pattern)
   const x = readFormat({ dir: 'out', pattern }, mail('Vijay Kumar Singh', '75.00', 'TEA SHOP'), at)
   assert.deepEqual([x.amount, x.who, x.date], [75, 'TEA SHOP', '2026-12-21'])
+})
+
+test('a reminder to update an email address is not listed as unreadable', () => {
+  assert.ok(isNotice('Update your email ID to receive transaction alerts'))
+  assert.ok(!isNotice('Transaction alert: your account is debited'))
 })

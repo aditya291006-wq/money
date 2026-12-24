@@ -2,7 +2,7 @@
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same Google client the app's sign-in uses),
 // and optionally ANTHROPIC_API_KEY, which lets it learn alert formats it has not seen (learn.ts).
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { bankName, bodyText, findExisting, fromBank, isCardBill, istDate, looksLikeAlert, maskWording, parseAlert, QUERY, QUERY_AED, rateOn, readFormat, statementDays, toAed, typeFor } from './parse.js'
+import { bankName, bodyText, findExisting, fromBank, isCardBill, isNotice, istDate, looksLikeAlert, maskWording, parseAlert, QUERY, QUERY_AED, rateOn, readFormat, statementDays, toAed, typeFor } from './parse.js'
 import { canLearn, learnFormat } from './learn.ts'
 
 const APP = 'https://money-eta-topaz.vercel.app'
@@ -212,7 +212,7 @@ async function sync(uid: string) {
       log.push(rec)
       const text = bodyText(m.payload), got = domain ? read(known, domain, text, ms, aed) : null
       if (!got) {
-        if (!looksLikeAlert(text, aed)) continue // offers, OTPs, card bills
+        if (isNotice(headers.find((h: { name: string }) => h.name.toLowerCase() === 'subject')?.value ?? '') || !looksLikeAlert(text, aed)) continue // offers, OTPs, card bills
         rec.result = 'unread'
         rec.subject = (domain ? '' : 'Not confirmed as a bank: ') + String(headers.find((h: { name: string }) => h.name.toLowerCase() === 'subject')?.value ?? '').replace(/\d{3,}/g, '…').slice(0, 120)
         if (SHARE_ON && link.share && domain && samples.length < SAMPLES_PER_RUN) samples.push({ user_id: uid, msg_id: m.id, domain, wording: maskWording(text) })
