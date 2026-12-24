@@ -18,6 +18,10 @@
 if("serviceWorker" in navigator)addEventListener("load",function(){setTimeout(function(){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){return r.update()}).catch(function(){})},4500)});
 </script>
 <script>(function(){var r=document.documentElement,c,m;try{c=localStorage.getItem("mt-look");m=localStorage.getItem("mt-mode")}catch(e){}r.dataset.c=/^(blue|green|red)$/.test(c)?c:"blue";r.dataset.theme=m==="light"?"light":"dark"})()</script>
+<script>(function(){if(!navigator.standalone)return;function fit(){var a=screen.width,b=screen.height,h=innerWidth>innerHeight?Math.min(a,b):Math.max(a,b),gap=h-innerHeight;
+  // a window that is much smaller than the screen (iPad split view, or the keyboard is open) is left alone
+  if(gap>=0&&gap<100)document.documentElement.style.setProperty("--screen",h+"px")}
+  fit();addEventListener("resize",fit);addEventListener("orientationchange",fit)})()</script>
 <link rel="preload" href="lib/fraunces.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="lib/fraunces-rupee.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -40,6 +44,9 @@ color-scheme:dark;--in:#6fe39a;--bad:#ff8b9d;--warn:#f0b48c;
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none;background:var(--bg)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--text);-webkit-font-smoothing:antialiased;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+/* an iPhone Home Screen app only gives a page the whole screen when the page is at least that tall; on a shorter page
+   everything fixed to the bottom, like the tab bar, sits too high. --screen is set below for that case. */
+body{min-height:max(100vh,var(--screen,0px))}
 body.noscroll{overflow:hidden}
 button,input{font:inherit;color:inherit}
 button,label,a.pill{cursor:pointer;touch-action:manipulation}
