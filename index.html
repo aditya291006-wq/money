@@ -239,6 +239,7 @@ p{margin:0}
     <div class="back"><button class="sq" data-v="menu" aria-label="Back to Menu">‹</button><h1 class="ph">Bank emails</h1></div>
     <div class="c" id="mailNone"></div>
     <div class="c imp" id="mailCard" style="display:none">
+      <div id="mailWhich" hidden style="margin:0 0 12px"><p style="font-weight:600">Add the Gmail connected to your bank</p><p class="sub" style="margin-top:6px">Pick the Gmail where your bank’s emails arrive. It can be different from the one you signed in with.</p></div>
       <div class="ihint" id="mailInfo" style="margin:0 0 12px"></div>
       <div class="bkrow"><button class="pill pri" id="mailGo"></button><button class="pill" id="mailOff" style="display:none">Disconnect</button></div>
       <div class="ihint" id="mailMsg" role="status"></div>
@@ -1111,7 +1112,8 @@ if(/\.vercel\.app$/.test(location.hostname)){
     if(!mail||!mail.allowed)return
     const on=mail.connected&&!mail.expired
     const day=k=>new Date(k+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})
-    $('mailInfo').textContent=!mail.connected?'Connect the Gmail that gets your bank’s alerts. Each payment or credit is then added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. The app is still in testing, so its owner has to add your Gmail address first.'
+    $('mailWhich').hidden=mail.connected
+    $('mailInfo').textContent=!mail.connected?'Each payment or credit is added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. The app is still in testing, so its owner has to add your Gmail address first.'
       :mail.expired?'Google has ended the connection to '+mail.email+'. Connect again to carry on. Nothing is lost.'
       :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards'+'.'+(curNow==='AED'?' Payments in rupees are changed to dirhams at that day’s exchange rate.':'')+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
     $('mailGo').textContent=on?'Check now':mail.expired?'Connect again':'Connect Gmail'
