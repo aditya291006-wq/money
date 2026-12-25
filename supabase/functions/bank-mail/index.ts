@@ -4,6 +4,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { bankName, bodyText, findExisting, fromBank, isCardBill, isNotice, istDate, looksLikeAlert, maskWording, parseAlert, QUERY, QUERY_AED, rateOn, readFormat, statementDays, toAed, typeFor } from './parse.js'
 import { canLearn, learnFormat } from './learn.ts'
+import { pushes } from './push.ts'
 
 const APP = 'https://money-eta-topaz.vercel.app'
 const REDIRECT = APP + '/'
@@ -34,6 +35,8 @@ async function open(s: string) {
   const [iv, data] = s.split('.').map(unb64)
   return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await key(), data))
 }
+
+const push = pushes({ db, seal, open, app: APP })
 
 async function google(params: Record<string, string>) {
   const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ client_id: CID, client_secret: SECRET, ...params }) })
@@ -95,6 +98,7 @@ async function status(uid: string) {
     allowed: true, ready: !!(CID && SECRET), connected: !!link, expired: !!link?.expired, email: link?.email, since: link?.since, lastSync: link?.last_sync,
     ...(SHARE_ON && link ? { share: link.share } : {}),
     unread: waiting.slice(0, 5).map(r => ({ subject: r.subject, received_at: r.received_at, bank: r.domain ? bankName(r.domain) : null })),
+    push: await push.offer(uid).catch(e => { console.error('push offer', e?.message); return null }), // never let this stop bank emails
     learn: next && SHARE_ON && link?.share && canLearn() && await learnsLeft(uid) ? bankName(next.domain) : null,
   }
 }
@@ -240,14 +244,40 @@ async function sync(uid: string) {
   return { added, more, ...(await status(uid)) }
 }
 
+// Called every 5 minutes by the database (supabase/background-schedule.sql): reads new bank emails with the app closed, then notifies.
+async function background() {
+  const c = await push.config(), news = new Map<string, { ids: string[]; expired: boolean }>()
+  const links = must(await db.from('mail_links').select('user_id').eq('expired', false).order('last_sync', { ascending: true, nullsFirst: true }))!.filter(l => push.allows(c, l.user_id))
+  const until = Date.now() + 90e3 // whoever is left goes first next time
+  for (let i = 0; i < links.length && Date.now() < until; i += 4) await Promise.all(links.slice(i, i + 4).map(async ({ user_id }) => {
+    try { const r = await sync(user_id); news.set(user_id, { ids: r.added, expired: !!r.expired }) }
+    catch (e) { console.error('background', e instanceof Error ? e.message : JSON.stringify(e)) }
+  }))
+  return { read: news.size, sent: await push.deliver(news) }
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
   try {
+    const cronKey = req.headers.get('x-cron-key')
+    if (cronKey) {
+      if (cronKey !== (await push.config()).cron_key) return json({ error: 'Not allowed' }, 401)
+      return json(await background())
+    }
+    const body = await req.json().catch(() => ({}))
+    if (body.action === 'sort') return json({ ok: await push.sort(body.pass, body.to) }) // from a notification, which has no sign-in
     const { data: { user } } = await db.auth.getUser((req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, ''))
     if (!user) return json({ error: 'Please sign in again.' }, 401)
-    const body = await req.json().catch(() => ({}))
     if (body.action === 'status') return json(await status(user.id))
+    if (body.action === 'push-on') {
+      const r = await push.on(user.id, body.sub)
+      if (!r) throw new Fail('This phone couldn’t be added.')
+      return json(r)
+    }
+    if (body.action === 'push-off') return json(await push.off(user.id, body.endpoint))
+    if (body.action === 'push-set') return json(await push.choose(user.id, body.endpoint, body.choices))
+    if (body.action === 'push-test') return json(await push.test(user.id, body.endpoint))
     if (body.action === 'disconnect') return json(await disconnect(user.id))
     if (!CID || !SECRET) throw new Fail('The Google keys are not saved in Supabase yet.')
     if (body.action === 'start') {

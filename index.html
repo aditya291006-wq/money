@@ -109,6 +109,7 @@ p{margin:0}
 .sheet{position:fixed;inset:0;background:rgba(0,8,16,.6);display:none;align-items:flex-end;justify-content:center;z-index:35}.sheet.on{display:flex}
 .sheet form{width:100%;max-width:520px;max-height:94%;overflow:auto;overscroll-behavior:contain;background:var(--bg);border-radius:28px 28px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 18px)}
 .sheet .n{font:700 40px/1.2 var(--serif);margin-top:8px;font-variant-numeric:tabular-nums}
+.swt{flex:none;width:52px;height:32px;border-radius:16px;background:var(--line);padding:3px;transition:background .15s}.swt::after{content:"";display:block;width:26px;height:26px;border-radius:13px;background:#fff;transition:transform .15s}[aria-checked=true]>.swt{background:var(--deep)}[aria-checked=true]>.swt::after{transform:translateX(20px)}
 .toast{position:fixed;z-index:50;left:max(14px,calc(50vw - 246px));right:max(14px,calc(50vw - 246px));bottom:calc(env(safe-area-inset-bottom) + 78px);background:var(--ink);color:var(--bg);border-radius:15px;padding:4px 14px;display:none;justify-content:space-between;align-items:center;gap:12px;min-height:50px;font-size:15px;box-shadow:0 6px 24px rgba(0,0,0,.3)}.toast.show{display:flex}
 .toast button{border:0;background:none;font-weight:700;text-decoration:underline;min-height:44px}
 /* statement reader, backup, emails, check-in */
@@ -223,7 +224,7 @@ p{margin:0}
       <label class="lim" for="lim-personal">Personal<input class="f" id="lim-personal" inputmode="numeric" autocomplete="off" placeholder="No limit"></label>
       <label class="lim" for="lim-household">Household<input class="f" id="lim-household" inputmode="numeric" autocomplete="off" placeholder="No limit"></label></div>
     <div class="day"><span>Bring entries in</span></div>
-    <div class="ents"><button class="ent" data-v="upload"><span>Upload a bank statement</span><b class="go2" aria-hidden="true">›</b></button><button class="ent" data-v="mail"><span>Bank emails</span><b class="go2" aria-hidden="true">›</b></button></div>
+    <div class="ents"><button class="ent" id="ntRow" data-v="notif" hidden><span>Notifications</span><b class="go2" aria-hidden="true">›</b></button><button class="ent" data-v="upload"><span>Upload a bank statement</span><b class="go2" aria-hidden="true">›</b></button><button class="ent" data-v="mail"><span>Bank emails</span><b class="go2" aria-hidden="true">›</b></button></div>
     <div class="day"><span>Make it yours</span></div>
     <div class="ents"><button class="ent" data-v="cats"><span>Your categories</span><b class="go2" aria-hidden="true">›</b></button><button class="ent" data-v="theme"><span>Theme</span><b class="go2" aria-hidden="true">›</b></button><button class="ent" data-v="startb"><span>Starting balance</span><b class="go2" aria-hidden="true">›</b></button></div>
     <div class="day"><span>Keep it safe</span></div>
@@ -246,6 +247,10 @@ p{margin:0}
       <div class="ihint" id="mailUnread"></div>
       <label class="ihint" id="mailShare" hidden style="display:flex;gap:10px;align-items:flex-start;margin-top:12px"><input type="checkbox" id="mailShareIn" style="width:20px;height:20px;flex:none;margin:0"><span>Help the app learn my bank’s emails. When it can’t read an alert, share that email’s wording with the app’s owner and Claude AI so it can be added. Names, numbers and amounts are replaced on the server before anything is kept. Turn this off any time and what you shared is deleted.</span></label>
     </div>
+  </section>
+  <section id="v-notif" hidden>
+    <div class="back"><button class="sq" data-v="menu" aria-label="Back to Menu">‹</button><h1 class="ph">Notifications</h1></div>
+    <div id="ntBody"></div><p class="ihint" id="ntMsg" role="status"></p>
   </section>
   <section id="v-backup" hidden>
     <div class="back"><button class="sq" data-v="menu" aria-label="Back to Menu">‹</button><h1 class="ph">Backup and restore</h1></div>
@@ -327,7 +332,7 @@ p{margin:0}
 
   // ---- the screens ----
   var view='home',S={m:todayK.slice(0,7),day:todayK,mode:'cal',q:'',f:'all',nc:{name:'',color:'#c9b6ec',parent:'personal'}},mailState=null;
-  var SUBS={cats:1,theme:1,startb:1,upload:1,mail:1,backup:1,remind:1},PAGES={cats:1,theme:1,startb:1};
+  var SUBS={notif:1,cats:1,theme:1,startb:1,upload:1,mail:1,backup:1,remind:1},PAGES={cats:1,theme:1,startb:1};
   var SWATCH=['#c9b6ec','#f3a9a0','#b9d978','#8fd0e8','#f2c6de','#d9b98c'];
   var LOOKS=[['blue','Dark blue',['#0b1b3a','#2f6ac6','#14294f'],['#dfe6f3','#2d5fa8','#f7f9fd']],['green','Green and beige',['#12382b','#e6d3a8','#1b4737'],['#ece1c8','#2f6c55','#faf4e6']],['red','Black and red',['#0d0d0e','#bf2233','#1b1a1c'],['#e6e3e3','#ad2030','#faf9f9']]];
   var TABS={home:'M4 11l8-7 8 7v9h-5v-6H9v6H4z',history:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',insights:'M5 20v-7M12 20V5M19 20v-10',menu:'M5 7h14M5 12h14M5 17h14'};
@@ -450,7 +455,7 @@ p{margin:0}
     renderHx(all);showLast();renderWeek();
   }
   function go(v){
-    view=v;['home','history','insights','menu','upload','mail','backup','remind'].forEach(function(k){$('v-'+k).hidden=k!==v});$('v-page').hidden=!PAGES[v];
+    view=v;['home','history','insights','menu','upload','mail','notif','backup','remind'].forEach(function(k){$('v-'+k).hidden=k!==v});$('v-page').hidden=!PAGES[v];
     var tab=SUBS[v]?'menu':v;
     $('tabs').innerHTML=Object.keys(TABS).map(function(k){return '<button data-v="'+k+'" class="'+(k===tab?'on':'')+'"'+(k===v?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+TABS[k]+'"/></svg>'+k[0].toUpperCase()+k.slice(1)+'</button>'}).join('');
     render(true);window.scrollTo(0,0);
@@ -1033,6 +1038,7 @@ p{margin:0}
   lsLoad(); snap(); renderImp(); drawMailNone(); go('home');
   if($('hello').classList.contains('on')){$('app').inert=true;document.body.classList.add('noscroll')}
   window.MT={list:list,toast:toast,
+    open:function(v){if(ed)shut();if(hxOn)hxShut();if(v==='week'){wkForce=true;v='home'}go(v)}, // where a tapped notification leads
     drop:function(ids){ids.forEach(function(i){delete entries[i]});lsSave();render()},
     apply:function(rows){rows.forEach(function(r){if(r.deleted)delete entries[r.id];else entries[r.id]=r});lsWrite();snap();applyRules();render()},
     cats:function(){return CATS.slice()},
@@ -1051,6 +1057,9 @@ if(/\.vercel\.app$/.test(location.hostname)){
   const $=i=>document.getElementById(i),err=$('lgerr')
   // coming back from Google's Gmail permission page: take the one-time code out of the address right away
   let back=null
+  // opened from a notification
+  {const g=new URLSearchParams(location.search).get('go');if(g){history.replaceState(null,'',location.pathname);if(/^(home|mail|week|insights)$/.test(g))window.MT.open(g)}}
+  if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{const g=e.data&&e.data.go;if(/^(home|mail|week|insights)$/.test(g)){window.MT.open(g);pull()}})
   {const u=new URLSearchParams(location.search);if(u.has('state')&&(u.has('code')||u.has('error'))){back={code:u.get('code'),state:u.get('state')};history.replaceState(null,'',location.pathname)}}
   const show=on=>{if(on){$('gbtn').disabled=false;$('gtxt').textContent='Continue with Google';window.helloOn('login')}else window.helloOff('login')}
   const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}},raw:k=>{try{return localStorage.getItem(k)}catch(e){return null}}}
@@ -1107,15 +1116,16 @@ if(/\.vercel\.app$/.test(location.hostname)){
   const mailMsg=(t,bad)=>{const m=$('mailMsg');m.textContent=t||'';m.style.color=bad?'var(--bad)':''}
   function mailShow(s){
     if(s)mail=s
+    ntDraw()
     window.MT.mail(mail)
     $('mailCard').style.display=mail&&mail.allowed?'':'none'
     if(!mail||!mail.allowed)return
     const on=mail.connected&&!mail.expired
     const day=k=>new Date(k+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'})
     $('mailWhich').hidden=mail.connected
-    $('mailInfo').textContent=!mail.connected?'Each payment or credit is added by itself when you open the app. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. The app is still in testing, so its owner has to add your Gmail address first.'
+    $('mailInfo').textContent=!mail.connected?'Each payment or credit is added by itself'+(mail.push?', even while the app is closed':' when you open the app')+'. Google’s permission covers your whole inbox, but the app only looks for bank transaction emails. The app is still in testing, so its owner has to add your Gmail address first.'
       :mail.expired?'Google has ended the connection to '+mail.email+'. Connect again to carry on. Nothing is lost.'
-      :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards'+'.'+(curNow==='AED'?' Payments in rupees are changed to dirhams at that day’s exchange rate.':'')+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
+      :'Reading bank alerts from '+mail.email+', from '+day(mail.since)+' onwards'+(mail.push?', even while the app is closed':'')+'.'+(curNow==='AED'?' Payments in rupees are changed to dirhams at that day’s exchange rate.':'')+(mail.lastSync?' Last checked '+new Date(mail.lastSync).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':'')
     $('mailGo').textContent=on?'Check now':mail.expired?'Connect again':'Connect Gmail'
     $('mailOff').style.display=mail.connected?'':'none'
     const sh=on&&typeof mail.share==='boolean';$('mailShare').hidden=!sh;$('mailShare').style.display=sh?'flex':'none';$('mailShareIn').checked=!!mail.share
@@ -1156,7 +1166,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
       }
     }catch(e){mailMsg(e.message,true);window.MT.toast(e.message)}
     try{if(!mail||!mail.connected)mailShow(await mailCall({action:'status'}))}catch(e){return}
-    mailSync()
+    ntStart();mailSync()
   }
   $('mailGo').onclick=async()=>{
     if(mail.connected&&!mail.expired)return mailSync(true)
@@ -1168,6 +1178,58 @@ if(/\.vercel\.app$/.test(location.hostname)){
   $('mailOff').onclick=async()=>{try{mailShow(await mailCall({action:'disconnect'}));mailMsg('Disconnected. Your entries stay as they are.')}catch(e){mailMsg(e.message,true)}}
   $('mailShareIn').onchange=async()=>{const on=$('mailShareIn').checked;try{mailShow(await mailCall({action:'share',on}));if(on)mailSync(true);else mailMsg('Turned off. What you shared is deleted.')}catch(e){$('mailShareIn').checked=!on;mailMsg(e.message,true)}}
   setInterval(()=>{if(!document.hidden)mailSync()},120e3)
+
+  // ---- notifications: on or off for each phone (server: push.ts) ----
+  const NT=[['pay','Every payment','Within a few minutes of the bank email'],['in','Money received','When money comes in'],['eve','Evening summary','9 PM, only if you spent that day'],['lim','Spending limits','When you are close to a limit you set'],['sun','Sunday check-in','Sundays at 8 PM']]
+  const NT2=[['hide','Hide names and amounts','The lock screen only says “New payment”'],['quiet','Quiet at night','Held from 11 PM to 8 AM']]
+  let ntSub=null,ntCh=null,ntBusy=false
+  const ntCan='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window
+  const ntMsg=(t,bad)=>{$('ntMsg').textContent=t||'';$('ntMsg').style.color=bad?'var(--bad)':''}
+  function ntDraw(){
+    const push=mail&&mail.push;$('ntRow').hidden=!push
+    if(!push){$('ntBody').innerHTML='';return}
+    const rows=a=>'<div class="ents">'+a.map(([k,t,s])=>'<button class="ent" role="switch" aria-checked="'+!!ntCh[k]+'" data-nt="'+k+'"><span>'+t+'<small>'+s+'</small></span><b class="swt" aria-hidden="true"></b></button>').join('')+'</div>'
+    const card=(t,b)=>'<div class="c"><p class="sub">'+t+'</p>'+(b||'')+'</div>'
+    $('ntBody').innerHTML=!ntCan?card(/iPhone|iPad/.test(navigator.userAgent)&&!navigator.standalone?'On an iPhone, notifications only work from the Home Screen app. In Safari, tap Share, then Add to Home Screen, and open Money from there. It needs iOS 16.4 or later.':'This browser can’t show notifications.')
+      :ntSub&&ntCh?'<p class="sub" style="margin:0 4px 12px">Choose what this phone tells you about.</p>'+rows(NT)+'<div class="day"><span>Privacy and quiet time</span></div>'+rows(NT2)+'<button class="go" data-nt="test">Send a test</button><button class="go plain" data-nt="off">Turn off on this phone</button>'
+      :Notification.permission==='denied'?card('Notifications are blocked for Money. Allow them in your phone’s Settings, under Notifications, then open the app again.')
+      :card('Get a message when a bank payment comes in, even while the app is closed. You choose which ones, and you can turn them off here any time.','<button class="go" data-nt="on">Turn on notifications</button>')
+  }
+  const ntKey=k=>Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+  async function ntDrop(){ // this phone stops getting messages, even if the server can't be reached
+    const s=ntSub;ntSub=ntCh=null
+    if(s){try{await mailCall({action:'push-off',endpoint:s.endpoint})}catch(e){}try{await s.unsubscribe()}catch(e){}}
+  }
+  async function ntStart(){ // on opening: the phone may already be on
+    if(!ntCan||!mail||!mail.push||ntSub||ntBusy)return
+    ntBusy=true
+    try{
+      const reg=await navigator.serviceWorker.getRegistration(),s=reg&&await reg.pushManager.getSubscription()
+      if(s&&Notification.permission==='granted'){
+        if(LS.get('mt-push',null)===uid){const r=await mailCall({action:'push-on',sub:s.toJSON()});ntSub=s;ntCh=r.choices}
+        else await s.unsubscribe() // turned on by someone who was signed in here before
+      }
+    }catch(e){}
+    ntBusy=false;ntDraw()
+  }
+  $('ntBody').addEventListener('click',async ev=>{
+    const b=ev.target.closest('[data-nt]');if(!b||ntBusy)return;const k=b.dataset.nt;ntBusy=true;ntMsg('')
+    try{
+      if(k==='on'){
+        // asked first, straight from the tap: an iPhone ignores the question otherwise
+        if(await Notification.requestPermission()==='granted'){
+          ntMsg('Turning on…')
+          await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'})
+          const reg=await navigator.serviceWorker.ready,s=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:ntKey(mail.push.key)})
+          try{const r=await mailCall({action:'push-on',sub:s.toJSON()});ntSub=s;ntCh=r.choices;LS.set('mt-push',uid);ntMsg('Notifications are on.')}
+          catch(e){await s.unsubscribe();throw e}
+        }
+      }else if(k==='test'){const r=await mailCall({action:'push-test',endpoint:ntSub.endpoint});ntMsg(r.sent?'Sent. It should show up in a few seconds.':'The test couldn’t be sent. Turn notifications off and on again.',!r.sent)}
+      else if(k==='off'){await ntDrop();LS.del('mt-push');ntMsg('Turned off on this phone.')}
+      else if(ntCh){const r=await mailCall({action:'push-set',endpoint:ntSub.endpoint,choices:Object.assign({},ntCh,{[k]:!ntCh[k]})});ntCh=r.choices}
+    }catch(e){ntMsg(e.message||'That didn’t work. Try again.',true)}
+    ntBusy=false;ntDraw();const f=k==='on'||k==='off'?null:$('ntBody').querySelector('[data-nt="'+k+'"]');if(f)f.focus({preventScroll:true})
+  })
 
   // ---- name + welcome ----
   const nameKey=()=>'mt-name-'+uid
@@ -1212,7 +1274,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
       status=document.createElement('div');status.className='ihint';status.style.cssText='margin:8px 4px 0'
       const nb=document.createElement('button');nb.className='ent';nb.innerHTML='<span>Change my name</span>';nb.onclick=()=>{if(uid)askName(LS.get(nameKey(),''))}
       const b=document.createElement('button');b.className='ent';b.innerHTML='<span>Sign out</span>'
-      b.onclick=async()=>{await flush();await sb.auth.signOut()}
+      b.onclick=async()=>{await flush();await ntDrop();LS.del('mt-push');await sb.auth.signOut()}
       const g=document.createElement('div');g.className='ents';g.append(nb,b);const h=document.createElement('div');h.className='day';h.innerHTML='<span>Your account</span>';m.append(h,g,status)
     }
     const {data:{session}}=await sb.auth.getSession()
