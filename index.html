@@ -198,6 +198,7 @@ p{margin:0}
     <div class="top"><div><h1 class="ph" id="hdHi">Hi there</h1><div class="sub" id="hdDate"></div></div><button class="dn" id="dn" role="switch" aria-label="Night mode"><span>Night</span><span>Day</span><i><b>N</b><b>D</b></i></button></div>
     <div class="bal">Balance in hand<b id="bal">₹0</b><span id="balsub"></span></div>
     <p class="mline" id="mailLine" hidden></p>
+    <div class="c new" id="ntCard" hidden></div>
     <div class="c new" id="wkCard" style="display:none">
       <div class="wkh"><b>🔔 Weekly check-in</b><span id="wkRange"></span></div>
       <p class="sub">See your week, and upload a statement if a payment is missing.</p>
@@ -1182,15 +1183,24 @@ if(/\.vercel\.app$/.test(location.hostname)){
   // ---- notifications: on or off for each phone (server: push.ts) ----
   const NT=[['pay','Every payment','Within a few minutes of the bank email'],['in','Money received','When money comes in'],['eve','Evening summary','9 PM, only if you spent that day'],['lim','Spending limits','When you are close to a limit you set'],['sun','Sunday check-in','Sundays at 8 PM']]
   const NT2=[['hide','Hide names and amounts','The lock screen only says “New payment”'],['quiet','Quiet at night','Held from 11 PM to 8 AM']]
-  let ntSub=null,ntCh=null,ntBusy=false
+  let ntSub=null,ntCh=null,ntBusy=false,ntKnown=false // ntKnown: whether this phone is on or off is settled
   const ntCan='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window
   const ntMsg=(t,bad)=>{$('ntMsg').textContent=t||'';$('ntMsg').style.color=bad?'var(--bad)':''}
+  const ntIos=/iPhone|iPad/.test(navigator.userAgent)&&!navigator.standalone
+  // Home asks once a week at most, only people whose bank emails are connected, and never someone who blocked it
+  function ntAsk(){
+    const ask=!!(mail&&mail.push&&mail.connected&&!mail.expired&&!ntSub)&&(ntCan?ntKnown&&Notification.permission!=='denied':ntIos)&&!(Date.now()-LS.get('mt-ntlater',0)<7*864e5)
+    if(ask===!$('ntCard').hidden)return
+    $('ntCard').hidden=!ask
+    $('ntCard').innerHTML=!ask?'':'<b>Know about each payment</b><p class="sub" style="margin-top:4px">Get a message when a bank payment comes in, even while the app is closed.</p>'+(ntCan?'<button class="go" data-nt="on">Turn on notifications</button>':'<button class="go" data-v="notif">Show me how</button>')+'<button class="go plain" data-nt="later">Not now</button>'
+  }
   function ntDraw(){
+    ntAsk()
     const push=mail&&mail.push;$('ntRow').hidden=!push
     if(!push){$('ntBody').innerHTML='';return}
     const rows=a=>'<div class="ents">'+a.map(([k,t,s])=>'<button class="ent" role="switch" aria-checked="'+!!ntCh[k]+'" data-nt="'+k+'"><span>'+t+'<small>'+s+'</small></span><b class="swt" aria-hidden="true"></b></button>').join('')+'</div>'
     const card=(t,b)=>'<div class="c"><p class="sub">'+t+'</p>'+(b||'')+'</div>'
-    $('ntBody').innerHTML=!ntCan?card(/iPhone|iPad/.test(navigator.userAgent)&&!navigator.standalone?'On an iPhone, notifications only work from the Home Screen app. In Safari, tap Share, then Add to Home Screen, and open Money from there. It needs iOS 16.4 or later.':'This browser can’t show notifications.')
+    $('ntBody').innerHTML=!ntCan?card(ntIos?'On an iPhone, notifications only work from the Home Screen app. In Safari, tap Share, then Add to Home Screen, and open Money from there. It needs iOS 16.4 or later.':'This browser can’t show notifications.')
       :ntSub&&ntCh?'<p class="sub" style="margin:0 4px 12px">Choose what this phone tells you about.</p>'+rows(NT)+'<div class="day"><span>Privacy and quiet time</span></div>'+rows(NT2)+'<button class="go" data-nt="test">Send a test</button><button class="go plain" data-nt="off">Turn off on this phone</button>'
       :Notification.permission==='denied'?card('Notifications are blocked for Money. Allow them in your phone’s Settings, under Notifications, then open the app again.')
       :card('Get a message when a bank payment comes in, even while the app is closed. You choose which ones, and you can turn them off here any time.','<button class="go" data-nt="on">Turn on notifications</button>')
@@ -1209,11 +1219,14 @@ if(/\.vercel\.app$/.test(location.hostname)){
         if(LS.get('mt-push',null)===uid){const r=await mailCall({action:'push-on',sub:s.toJSON()});ntSub=s;ntCh=r.choices}
         else await s.unsubscribe() // turned on by someone who was signed in here before
       }
+      ntKnown=true
     }catch(e){}
     ntBusy=false;ntDraw()
   }
-  $('ntBody').addEventListener('click',async ev=>{
-    const b=ev.target.closest('[data-nt]');if(!b||ntBusy)return;const k=b.dataset.nt;ntBusy=true;ntMsg('')
+  const ntTap=async ev=>{
+    const b=ev.target.closest('[data-nt]');if(!b||ntBusy)return;const k=b.dataset.nt,home=!$('ntCard').hidden&&$('ntCard').contains(b)
+    if(k==='later'){LS.set('mt-ntlater',Date.now());ntDraw();return}
+    ntBusy=true;ntMsg('')
     try{
       if(k==='on'){
         // asked first, straight from the tap: an iPhone ignores the question otherwise
@@ -1221,7 +1234,7 @@ if(/\.vercel\.app$/.test(location.hostname)){
           ntMsg('Turning on…')
           await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'})
           const reg=await navigator.serviceWorker.ready,s=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:ntKey(mail.push.key)})
-          try{const r=await mailCall({action:'push-on',sub:s.toJSON()});ntSub=s;ntCh=r.choices;LS.set('mt-push',uid);ntMsg('Notifications are on.')}
+          try{const r=await mailCall({action:'push-on',sub:s.toJSON()});ntSub=s;ntCh=r.choices;LS.set('mt-push',uid);ntMsg('Notifications are on.');if(home)window.MT.toast('Notifications are on. Change them in Menu.')}
           catch(e){await s.unsubscribe();throw e}
         }
       }else if(k==='test'){const r=await mailCall({action:'push-test',endpoint:ntSub.endpoint});ntMsg(r.sent?'Sent. It should show up in a few seconds.':'The test couldn’t be sent. Turn notifications off and on again.',!r.sent)}
@@ -1229,7 +1242,9 @@ if(/\.vercel\.app$/.test(location.hostname)){
       else if(ntCh){const r=await mailCall({action:'push-set',endpoint:ntSub.endpoint,choices:Object.assign({},ntCh,{[k]:!ntCh[k]})});ntCh=r.choices}
     }catch(e){ntMsg(e.message||'That didn’t work. Try again.',true)}
     ntBusy=false;ntDraw();const f=k==='on'||k==='off'?null:$('ntBody').querySelector('[data-nt="'+k+'"]');if(f)f.focus({preventScroll:true})
-  })
+    if(home&&!ntSub)window.MT.open('notif') // it didn't work: that page says why
+  }
+  $('ntBody').addEventListener('click',ntTap);$('ntCard').addEventListener('click',ntTap)
 
   // ---- name + welcome ----
   const nameKey=()=>'mt-name-'+uid
