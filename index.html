@@ -821,7 +821,10 @@ p{margin:0}
     impErr='';impMsg='Padaku is reading '+f.name+'…';impPw=null;renderImp();
     try{
       var parsed=null,info={};
-      if(/\.pdf$/i.test(f.name)){
+      // go by what the file is, not its name: PDFs from WhatsApp, mail or bank apps can come without ".pdf"
+      var head=new Uint8Array(await f.slice(0,1024).arrayBuffer()),isPdf=/\.pdf$/i.test(f.name);
+      for(var hb=0;hb<head.length-4&&!isPdf;hb++){if(head[hb]===37&&head[hb+1]===80&&head[hb+2]===68&&head[hb+3]===70)isPdf=true}
+      if(isPdf){
         await loadPDFJS();
         var doc;
         try{doc=await window.pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer()),password:pw||undefined}).promise}
@@ -833,7 +836,7 @@ p{margin:0}
         }
         parsed=Padaku.parse(pages);
         if(parsed.textLines<3)throw new Error('This PDF has no text in it, so it looks scanned or photographed. Padaku can’t read those yet. Download the statement from net banking (PDF, CSV or Excel) and try again.');
-        if(!parsed.length)throw new Error('Padaku couldn’t find any transactions in this PDF. Tell me which bank it is from and I’ll teach it this layout. For now, the CSV or Excel version from net banking should work.');
+        if(!parsed.length)throw new Error('Padaku couldn’t find any transactions in this PDF ('+parsed.pages+(parsed.pages===1?' page, ':' pages, ')+(parsed.columns?'table found: '+parsed.columns.join(', '):'no table header found')+'). Send a screenshot of this message and the bank’s name to whoever shared this app with you, so Padaku can learn this layout. Until then, the CSV or Excel version from net banking should work.');
         info={opening:parsed.opening,closing:parsed.closing};
       }else{
         if(!window.Padaku)await loadScript('lib/padaku.js');
@@ -872,7 +875,7 @@ p{margin:0}
     }
     if(!imp){
       var lab=el('label','fbtn');lab.appendChild(document.createTextNode('📄 Choose statement (PDF, CSV or Excel)'));
-      var inp=el('input');inp.type='file';inp.id='stmt';inp.accept='.pdf,.csv,.xlsx,.xls,.txt';
+      var inp=el('input');inp.type='file';inp.id='stmt';inp.accept='.pdf,application/pdf,.csv,text/csv,.xlsx,.xls,.txt';
       inp.addEventListener('change',function(){if(inp.files&&inp.files[0])onFile(inp.files[0]);inp.value=''});
       lab.appendChild(inp);b.appendChild(lab);
       if(impMsg)b.appendChild(el('div','ihint',impMsg));
